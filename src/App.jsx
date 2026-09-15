@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
@@ -6,12 +7,52 @@ import Settings from './components/Settings';
 import UploadModal from './components/UploadModal';
 
 function AppShell() {
-  const { activeSutta, view, annotationMode, setAnnotationMode, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation } = useApp();
+  const { activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation } = useApp();
   const [showUpload, setShowUpload] = useState(false);
   const [rightSidebarWidth, setRightSidebarWidth] = useState(300);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [exportMenuPos, setExportMenuPos] = useState({ top: 0, left: 0 });
+  const exportBtnRef = useRef(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileRightSidebarOpen, setMobileRightSidebarOpen] = useState(false);
+
+  const toggleExportMenu = useCallback(() => {
+    if (!showExportMenu && exportBtnRef.current) {
+      const rect = exportBtnRef.current.getBoundingClientRect();
+      const menuWidth = 195;
+      let left = rect.right - menuWidth;
+      if (left < 10) left = 10;
+      if (left + menuWidth > window.innerWidth - 10) {
+        left = Math.max(10, window.innerWidth - menuWidth - 10);
+      }
+      setExportMenuPos({
+        top: rect.bottom + 6,
+        left,
+      });
+      setShowExportMenu(true);
+    } else {
+      setShowExportMenu(false);
+    }
+  }, [showExportMenu]);
+
+  useEffect(() => {
+    if (!showExportMenu) return;
+
+    const handleClose = () => setShowExportMenu(false);
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowExportMenu(false);
+    };
+
+    window.addEventListener('resize', handleClose);
+    window.addEventListener('scroll', handleClose, true);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('resize', handleClose);
+      window.removeEventListener('scroll', handleClose, true);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showExportMenu]);
 
   const startResizingRight = useCallback((e) => {
     e.preventDefault();
@@ -79,7 +120,7 @@ function AppShell() {
       <div class="sutta-standalone-section" style="margin-top: 40px; padding-top: 20px; border-top: 2px dashed ${settings.annotationColor};">
         <h2 style="font-size: 1.3em; margin-bottom: 16px;">📌 Chú giải chung</h2>
         <ul style="list-style-type: none; padding-left: 0;">
-          ${standaloneList.map(([_, anno]) => `
+          ${standaloneList.map(([, anno]) => `
             <li style="margin-bottom: 12px; padding: 10px 14px; background: #fdfdfd; border-left: 3px solid ${settings.annotationColor}; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
               ${anno.word ? `<strong style="display: block; margin-bottom: 4px; color: ${settings.annotationColor};">${anno.word}</strong>` : ''}
               <div>${anno.note}</div>
@@ -202,7 +243,7 @@ function AppShell() {
     const standaloneList = Object.entries(activeSutta.annotations || {}).filter(([id, anno]) => anno.standalone || (id && id.startsWith('anno-standalone-')));
     if (standaloneList.length > 0) {
       md += '\n\n## 📌 Chú giải chung\n\n';
-      standaloneList.forEach(([_, anno]) => {
+      standaloneList.forEach(([, anno]) => {
         if (anno.word) {
           md += `- **${anno.word}**: ${anno.note}\n\n`;
         } else {
@@ -216,6 +257,59 @@ function AppShell() {
     const a = document.createElement('a');
     a.href = url;
     a.download = `${activeSutta.title || 'kinh'}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setShowExportMenu(false);
+  };
+
+  const handleExportTxt = () => {
+    if (!activeSutta) return;
+
+    const editor = document.querySelector('.full-editor');
+    const contentHtml = editor ? editor.innerHTML : (activeSutta.htmlContent || '');
+
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = contentHtml;
+
+    const marks = tempDiv.querySelectorAll('mark.annotated');
+    marks.forEach(mark => {
+      const id = mark.dataset.annotationId;
+      const annotation = activeSutta.annotations?.[id];
+      if (annotation && annotation.note) {
+        const noteSpan = document.createElement('span');
+        noteSpan.innerText = ` [Chú giải: ${annotation.note}]`;
+        mark.after(noteSpan);
+      }
+    });
+
+    let txt = `${activeSutta.title || 'Kinh'}\n`;
+    if (activeSutta.subtitle) {
+      txt += `${activeSutta.subtitle}\n`;
+    }
+    txt += '====================================\n\n';
+    txt += (tempDiv.innerText || tempDiv.textContent || '').trim();
+
+    const standaloneList = Object.entries(activeSutta.annotations || {}).filter(([id, anno]) => anno.standalone || (id && id.startsWith('anno-standalone-')));
+    if (standaloneList.length > 0) {
+      txt += '\n\n====================================\n';
+      txt += '📌 CHÚ GIẢI CHUNG\n';
+      txt += '====================================\n\n';
+      standaloneList.forEach(([, anno]) => {
+        if (anno.word) {
+          txt += `• ${anno.word}: ${anno.note}\n\n`;
+        } else {
+          txt += `• ${anno.note}\n\n`;
+        }
+      });
+    }
+
+    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeSutta.title || 'kinh'}.txt`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -427,30 +521,15 @@ function AppShell() {
 
             {/* Group: Actions */}
             <div className="toolbar-group">
-              <div style={{ position: 'relative' }}>
-                <button
-                  className="tbar-btn"
-                  onClick={() => setShowExportMenu(!showExportMenu)}
-                  title="Xuất file có kèm chú thích"
-                >
-                  ⬇ Xuất file
-                </button>
-                {showExportMenu && (
-                  <>
-                    <div style={{ position: 'fixed', inset: 0, zIndex: 90 }} onClick={() => setShowExportMenu(false)} />
-                    <div style={{
-                      position: 'absolute', top: '100%', right: 0, marginTop: 4,
-                      background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6,
-                      boxShadow: '0 4px 16px rgba(0,0,0,0.12)', zIndex: 100,
-                      display: 'flex', flexDirection: 'column', minWidth: 170,
-                      padding: '4px 0', overflow: 'hidden',
-                    }}>
-                      <button className="tbar-menu-item" onClick={handleExportHtml}>📄 HTML</button>
-                      <button className="tbar-menu-item" onClick={handleExportMd}>📝 Markdown</button>
-                    </div>
-                  </>
-                )}
-              </div>
+              <button
+                ref={exportBtnRef}
+                className={`tbar-btn ${showExportMenu ? 'active' : ''}`}
+                onClick={toggleExportMenu}
+                title="Xuất file có kèm chú thích"
+                id="toolbar-export-btn"
+              >
+                ⬇ Xuất file
+              </button>
               <button
                 className="tbar-btn tbar-btn-accent"
                 onClick={() => copyShareUrl(true)}
@@ -461,6 +540,60 @@ function AppShell() {
               </button>
             </div>
           </div>
+        )}
+
+        {/* Export dropdown menu rendered via Portal to document.body so toolbar overflow never clips it */}
+        {showExportMenu && createPortal(
+          <>
+            <div
+              style={{ position: 'fixed', inset: 0, zIndex: 9998, background: 'transparent' }}
+              onClick={() => setShowExportMenu(false)}
+            />
+            <div
+              className="export-dropdown-menu"
+              style={{
+                position: 'fixed',
+                top: exportMenuPos.top,
+                left: exportMenuPos.left,
+                background: 'var(--bg)',
+                border: '1.5px solid var(--border)',
+                borderRadius: 8,
+                boxShadow: '0 8px 24px rgba(0,0,0,0.16)',
+                zIndex: 9999,
+                display: 'flex',
+                flexDirection: 'column',
+                minWidth: 195,
+                padding: '6px',
+                animation: 'fadeIn 0.12s ease',
+              }}
+            >
+              <div style={{
+                padding: '4px 8px 6px',
+                fontSize: '11px',
+                fontWeight: 600,
+                color: 'var(--text-muted)',
+                letterSpacing: '0.5px',
+                textTransform: 'uppercase',
+                borderBottom: '1px solid var(--border)',
+                marginBottom: '4px',
+              }}>
+                Xuất file kèm chú thích
+              </div>
+              <button className="tbar-menu-item" onClick={handleExportHtml} title="Xuất file HTML đầy đủ định dạng và chú giải">
+                <span style={{ fontSize: '15px' }}>📄</span>
+                <span>HTML (.html)</span>
+              </button>
+              <button className="tbar-menu-item" onClick={handleExportMd} title="Xuất file Markdown tương thích Obsidian, Notion">
+                <span style={{ fontSize: '15px' }}>📝</span>
+                <span>Markdown (.md)</span>
+              </button>
+              <button className="tbar-menu-item" onClick={handleExportTxt} title="Xuất file văn bản thuần plain text">
+                <span style={{ fontSize: '15px' }}>📃</span>
+                <span>Văn bản (.txt)</span>
+              </button>
+            </div>
+          </>,
+          document.body
         )}
 
         {/* Content area */}

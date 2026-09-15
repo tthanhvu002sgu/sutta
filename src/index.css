@@ -316,16 +316,17 @@ html, body, #root {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 14px;
+  padding: 8px 12px;
   border: none;
   background: transparent;
   color: var(--text);
   font-family: var(--font-family);
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
   text-align: left;
   width: 100%;
-  transition: background 0.12s;
+  border-radius: 5px;
+  transition: background 0.12s, color 0.12s;
 }
 .tbar-menu-item:hover { background: var(--bg3); }
 
