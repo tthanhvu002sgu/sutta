@@ -6,7 +6,6 @@ export default function PodcastPlayer({
   isLoading,
   statusMessage,
   progressPercent = 0,
-  usedModel,
   isCached,
   error,
   onClose,

@@ -36,9 +36,27 @@ function parseText(text) {
   return sections;
 }
 
+function escapeHtml(str) {
+  if (!str) return '';
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function generateHtmlContent(content) {
+  let html = '';
+  content?.forEach(section => {
+    if (section.heading) html += `<h2>${escapeHtml(section.heading)}</h2>`;
+    section.blocks?.forEach(block => {
+      html += `<p class="sutta-paragraph">${escapeHtml(block.text)}</p>`;
+    });
+  });
+  return html || '<p class="sutta-paragraph"><br/></p>';
+}
+
 export default function UploadModal({ onClose }) {
   const { addSutta } = useApp();
-  const [step, setStep] = useState('form'); // 'form' | 'preview'
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [text, setText] = useState('');
@@ -69,16 +87,19 @@ export default function UploadModal({ onClose }) {
       alert('Nội dung kinh không hợp lệ. Vui lòng nhập văn bản.');
       return;
     }
+    const htmlContent = generateHtmlContent(content);
     addSutta({
       id: 'sutta-' + generateId(),
       title: title.trim(),
       subtitle: subtitle.trim(),
       createdAt: new Date().toISOString().slice(0, 10),
       content,
+      htmlContent,
       annotations: {}
     });
     onClose();
   }
+
 
   return (
     <div className="modal-overlay">

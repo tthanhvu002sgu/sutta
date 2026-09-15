@@ -160,10 +160,30 @@ function AnnotationTooltip({ annotation, x, y, pinned, onClose, onEdit, annotati
   );
 }
 
-function FindReplaceBar({ findText, setFindText, onClose, updateSuttaContent, focusReplace, isEditingSummary, summaryContent, suttaId, updateSutta }) {
+function FindReplaceBar({
+  findText,
+  setFindText,
+  onClose,
+  updateSuttaContent,
+  focusReplace,
+  isEditingSummary,
+  showSummary,
+  summaryContent,
+  suttaId,
+  updateSutta,
+  onUpdateSummary,
+}) {
   const [replaceText, setReplaceText] = useState('');
+  const [debouncedFind, setDebouncedFind] = useState(findText);
   const replaceInputRef = useRef();
   const findInputRef = useRef();
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedFind(findText);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [findText]);
 
   useEffect(() => {
     if (focusReplace && replaceInputRef.current) {
@@ -171,25 +191,26 @@ function FindReplaceBar({ findText, setFindText, onClose, updateSuttaContent, fo
     } else if (findInputRef.current) {
       findInputRef.current.focus();
     }
-  }, [focusReplace, findText]);
+  }, [focusReplace]);
 
   useEffect(() => {
     if (!window.CSS || !CSS.highlights || isEditingSummary) {
       if (window.CSS && CSS.highlights) CSS.highlights.clear();
       return;
     }
-    const editorEl = document.querySelector('.full-editor');
-    if (!findText || !editorEl) {
+    const container = document.querySelector('.full-editor') || document.querySelector('.markdown-body');
+    const query = debouncedFind ? debouncedFind.trim() : '';
+    if (!query || query.length < 2 || !container) {
       CSS.highlights.clear();
       return;
     }
 
     try {
-      const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT, null, false);
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null, false);
       const ranges = [];
       let node;
-      const searchLen = findText.length;
-      const searchLower = findText.toLowerCase();
+      const searchLen = query.length;
+      const searchLower = query.toLowerCase();
 
       while ((node = walker.nextNode())) {
         let text = node.nodeValue.toLowerCase();
@@ -199,30 +220,37 @@ function FindReplaceBar({ findText, setFindText, onClose, updateSuttaContent, fo
           range.setStart(node, startIndex);
           range.setEnd(node, startIndex + searchLen);
           ranges.push(range);
+          if (ranges.length >= 500) break;
           startIndex += searchLen;
         }
+        if (ranges.length >= 500) break;
       }
 
       const highlight = new Highlight(...ranges);
       CSS.highlights.set('search-results', highlight);
-    } catch(e) {
+    } catch (e) {
       console.error(e);
     }
 
     return () => {
       if (CSS.highlights) CSS.highlights.clear();
-    }
-  }, [findText, isEditingSummary]);
+    };
+  }, [debouncedFind, isEditingSummary]);
 
   const doReplaceAll = () => {
-    if (!findText) return;
+    const query = findText ? findText.trim() : '';
+    if (!query || query.length < 2) return;
 
-    if (isEditingSummary) {
+    if (showSummary || isEditingSummary) {
       if (!summaryContent) return;
-      const escapedFind = findText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedFind = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(escapedFind, 'gi');
-      const newContent = summaryContent.replace(regex, replaceText);
-      updateSutta(suttaId, { summaryContent: newContent });
+      const newContent = summaryContent.replace(regex, () => replaceText);
+      if (onUpdateSummary) {
+        onUpdateSummary(newContent);
+      } else {
+        updateSutta(suttaId, { summaryContent: newContent });
+      }
       return;
     }
 
@@ -237,15 +265,15 @@ function FindReplaceBar({ findText, setFindText, onClose, updateSuttaContent, fo
     }
     
     let count = 0;
-    const searchLower = findText.toLowerCase();
+    const searchLower = query.toLowerCase();
 
     nodes.forEach(n => {
       let text = n.nodeValue;
       let lowerText = text.toLowerCase();
       if (lowerText.includes(searchLower)) {
-        const escapedFind = findText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const escapedFind = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const regex = new RegExp(escapedFind, 'gi');
-        n.nodeValue = text.replace(regex, replaceText);
+        n.nodeValue = text.replace(regex, () => replaceText);
         count++;
       }
     });
@@ -304,7 +332,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
   const handleBlur = () => {
     if (!ref.current) return;
     const newHtml = ref.current.innerHTML;
-    if (newHtml !== migrateSuttaToHtml(sutta)) {
+    if (newHtml !== (sutta.htmlContent || '')) {
       updateSuttaContent(newHtml);
     }
   };
@@ -326,7 +354,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
         const content = range.extractContents();
         mark.appendChild(content);
         range.insertNode(mark);
-      } catch (err) {
+      } catch {
         return; // ignore complex overlapping selections for now
       }
     }
@@ -466,6 +494,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
       <div
         ref={ref}
         className="full-editor"
+        spellCheck={false}
         contentEditable={!isPagedMode && !isMobile && !annotationMode && !resizingMark}
         suppressContentEditableWarning
         onBlur={handleBlur}
@@ -534,21 +563,112 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
   );
 }
 
+function countWordsFastFromHtml(html) {
+  if (!html) return 0;
+  let count = 0;
+  let inTag = false;
+  let inWord = false;
+  const len = html.length;
+
+  for (let i = 0; i < len; i++) {
+    const ch = html.charCodeAt(i);
+    if (ch === 60 /* '<' */) {
+      inTag = true;
+      if (inWord) inWord = false;
+    } else if (ch === 62 /* '>' */) {
+      inTag = false;
+    } else if (!inTag) {
+      if (ch === 38 /* '&' */ && html.slice(i, i + 6) === '&nbsp;') {
+        inWord = false;
+        i += 5;
+      } else if (ch <= 32 || ch === 160) {
+        inWord = false;
+      } else {
+        if (!inWord) {
+          count++;
+          inWord = true;
+        }
+      }
+    }
+  }
+  return count;
+}
+
 function calculateReadingTime(sutta) {
-  const html = migrateSuttaToHtml(sutta);
+  const html = sutta.htmlContent || migrateSuttaToHtml(sutta);
   if (!html) return { minutes: 0, words: 0 };
-  
-  // Strip HTML tags to get plain text
-  const plainText = html.replace(/<[^>]*>/g, ' ');
-  const words = plainText.trim().split(/\s+/).filter(w => w.length > 0).length;
-  
-  // 200 words per minute is standard silent reading speed
+  const words = countWordsFastFromHtml(html);
   const minutes = Math.max(1, Math.round(words / 200));
   return { minutes, words };
 }
 
+function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId, scrollPosition }) {
+  const barRef = useRef(null);
+
+  useEffect(() => {
+    if (isPagedMode) return;
+    const el = targetRef.current;
+    if (!el) return;
+
+    let ticking = false;
+    const updateBar = () => {
+      const maxScroll = el.scrollHeight - el.clientHeight;
+      const progress = maxScroll > 0 ? el.scrollTop / maxScroll : 0;
+      if (barRef.current) {
+        barRef.current.style.transform = `scaleX(${Math.min(1, Math.max(0, progress))})`;
+      }
+      ticking = false;
+    };
+
+    const onScroll = () => {
+      if (!ticking) {
+        requestAnimationFrame(updateBar);
+        ticking = true;
+      }
+    };
+
+    el.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', updateBar);
+
+    let resizeObserver;
+    if (window.ResizeObserver) {
+      resizeObserver = new ResizeObserver(updateBar);
+      resizeObserver.observe(el);
+    }
+
+    updateBar();
+    const rafId = requestAnimationFrame(updateBar);
+
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', updateBar);
+      if (resizeObserver) resizeObserver.disconnect();
+      cancelAnimationFrame(rafId);
+    };
+  }, [targetRef, isPagedMode, suttaId, scrollPosition]);
+
+  useEffect(() => {
+    if (!isPagedMode) return;
+    const progress = totalPages > 1 ? (currentPage - 1) / (totalPages - 1) : (currentPage > 0 ? 1 : 0);
+    if (barRef.current) {
+      barRef.current.style.transform = `scaleX(${Math.min(1, Math.max(0, progress))})`;
+    }
+  }, [isPagedMode, currentPage, totalPages]);
+
+  return (
+    <div id="reading-progress-bar-container" className="reading-progress-container">
+      <div
+        ref={barRef}
+        id="reading-progress-bar"
+        className={`reading-progress-fill${isPagedMode ? ' paged-transition' : ''}`}
+      />
+    </div>
+  );
+}
+
+
 export default function SuttaReader({ sutta }) {
-  const { annotationMode, updateSutta, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setView, copyShareUrl } = useApp();
+  const { annotationMode, updateSutta, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
@@ -558,12 +678,73 @@ export default function SuttaReader({ sutta }) {
   
   // Paged mode state & refs
   const isPagedMode = settings.readingMode === 'paged';
-  const pagedContentRef = useRef(null);
   const pagedWrapperRef = useRef(null);
   const touchStartXRef = useRef(0);
   const touchStartYRef = useRef(0);
   const [currentPage, setCurrentPage] = useState(1);
+  const [sliderPage, setSliderPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const currentPageRef = useRef(1);
+
+  const [localSummary, setLocalSummary] = useState(sutta.summaryContent || '');
+  const [prevSuttaId, setPrevSuttaId] = useState(sutta.id);
+  const [prevSummaryProp, setPrevSummaryProp] = useState(sutta.summaryContent);
+  const [isTypingSummary, setIsTypingSummary] = useState(false);
+  const summaryDebounceRef = useRef(null);
+
+  if (prevSuttaId !== sutta.id) {
+    setPrevSuttaId(sutta.id);
+    setLocalSummary(sutta.summaryContent || '');
+    setIsTypingSummary(false);
+    setPrevSummaryProp(sutta.summaryContent);
+  } else if (prevSummaryProp !== sutta.summaryContent) {
+    setPrevSummaryProp(sutta.summaryContent);
+    if (!isTypingSummary) {
+      setLocalSummary(sutta.summaryContent || '');
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
+    };
+  }, []);
+
+  const handleSummaryChange = (e) => {
+    const val = e.target.value;
+    setIsTypingSummary(true);
+    setLocalSummary(val);
+    if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
+    summaryDebounceRef.current = setTimeout(() => {
+      updateSutta(sutta.id, { summaryContent: val });
+    }, 800);
+  };
+
+  const handleSummaryBlur = () => {
+    setIsTypingSummary(false);
+    if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
+    updateSutta(sutta.id, { summaryContent: localSummary });
+  };
+
+  const handleUpdateSummaryFromReplace = useCallback((newSummary) => {
+    setIsTypingSummary(false);
+    setLocalSummary(newSummary);
+    updateSutta(sutta.id, { summaryContent: newSummary });
+  }, [sutta.id, updateSutta]);
+
+  const [prevCurrentPage, setPrevCurrentPage] = useState(currentPage);
+  if (prevCurrentPage !== currentPage) {
+    setPrevCurrentPage(currentPage);
+    setSliderPage(currentPage);
+  }
+
+  const totalPagesRef = useRef(totalPages);
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
+  useEffect(() => {
+    totalPagesRef.current = totalPages;
+  }, [totalPages]);
 
   // Podcast Voice State
   const [podcastState, setPodcastState] = useState({
@@ -589,7 +770,7 @@ export default function SuttaReader({ sutta }) {
         if (isMounted) {
           setHasCachedAudio(!!cachedBlob);
         }
-      } catch (_) {
+      } catch {
         if (isMounted) setHasCachedAudio(false);
       }
     }
@@ -626,8 +807,6 @@ export default function SuttaReader({ sutta }) {
     }
   };
   
-  // Progress state & scroll timeout
-  const [progress, setProgress] = useState(0);
   const scrollSaveTimeoutRef = useRef(null);
 
   const handleStartPodcast = async () => {
@@ -669,13 +848,17 @@ export default function SuttaReader({ sutta }) {
     }
   };
 
-  const readingTime = useMemo(() => calculateReadingTime(sutta), [sutta]);
+  const readingTime = useMemo(
+    () => calculateReadingTime(sutta),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sutta.id, sutta.htmlContent, sutta.content]
+  );
 
   const getActiveColumnContainer = useCallback(() => {
     return document.querySelector('.paged-mode .full-editor') || document.querySelector('.paged-mode .markdown-body');
   }, []);
 
-  // Calculate pagination in Paged mode
+  // Calculate pagination in Paged mode (layout-thrashing free)
   const calculatePagination = useCallback(() => {
     if (!isPagedMode) return;
     const el = getActiveColumnContainer();
@@ -685,20 +868,15 @@ export default function SuttaReader({ sutta }) {
     const columnSpan = width + gap;
     if (width <= 0) return;
 
-    el.style.setProperty('column-width', `${width}px`, 'important');
-
     const scrollWidth = el.scrollWidth;
     const calculatedPages = Math.max(1, Math.ceil((scrollWidth - 10) / columnSpan));
     setTotalPages(calculatedPages);
 
     const page = Math.min(calculatedPages, Math.max(1, Math.round(el.scrollLeft / columnSpan) + 1));
     setCurrentPage(page);
-
-    const progressVal = calculatedPages > 1 ? ((page - 1) / (calculatedPages - 1)) * 100 : 100;
-    setProgress(progressVal);
   }, [isPagedMode, getActiveColumnContainer]);
 
-  const goToPage = useCallback((targetPage) => {
+  const goToPage = useCallback((targetPage, instant = false) => {
     const el = getActiveColumnContainer();
     if (!el) return;
     const width = el.clientWidth;
@@ -708,11 +886,8 @@ export default function SuttaReader({ sutta }) {
     const validPage = Math.min(totalPages, Math.max(1, targetPage));
     const targetScrollLeft = (validPage - 1) * columnSpan;
 
-    el.scrollTo({ left: targetScrollLeft, behavior: 'smooth' });
+    el.scrollTo({ left: targetScrollLeft, behavior: instant ? 'auto' : 'smooth' });
     setCurrentPage(validPage);
-
-    const progressVal = totalPages > 1 ? ((validPage - 1) / (totalPages - 1)) * 100 : 100;
-    setProgress(progressVal);
 
     if (scrollSaveTimeoutRef.current) clearTimeout(scrollSaveTimeoutRef.current);
     scrollSaveTimeoutRef.current = setTimeout(() => {
@@ -732,25 +907,28 @@ export default function SuttaReader({ sutta }) {
 
     const el = getActiveColumnContainer();
     let observer;
-    if (el) {
+    if (el && window.ResizeObserver) {
       observer = new ResizeObserver(updateCalculations);
       observer.observe(el);
     }
 
-    const timer1 = setTimeout(updateCalculations, 100);
-    const timer2 = setTimeout(updateCalculations, 400);
-    const timer3 = setTimeout(updateCalculations, 800);
+    const rafId = requestAnimationFrame(updateCalculations);
+    const timer = setTimeout(updateCalculations, 250);
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(updateCalculations);
+    }
 
     return () => {
       window.removeEventListener('resize', updateCalculations);
       if (observer) observer.disconnect();
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-      clearTimeout(timer3);
+      cancelAnimationFrame(rafId);
+      clearTimeout(timer);
     };
-  }, [isPagedMode, calculatePagination, getActiveColumnContainer, sutta.id, sutta.htmlContent, sutta.summaryContent, settings.fontSize, settings.fontFamily, settings.lineHeight, settings.paddingX, showSummary]);
+  }, [isPagedMode, calculatePagination, getActiveColumnContainer, sutta.id, sutta.htmlContent, sutta.summaryContent, settings.fontSize, settings.fontFamily, settings.lineHeight, settings.paddingX, showSummary, isEditingSummary]);
 
-  // Wheel events in Paged mode
+
+  // Wheel events in Paged mode (ref-based to avoid recreation on every page)
   useEffect(() => {
     if (!isPagedMode || !pagedWrapperRef.current) return;
     const wrapper = pagedWrapperRef.current;
@@ -762,9 +940,9 @@ export default function SuttaReader({ sutta }) {
         if (wheelTimeout) return;
 
         if (e.deltaY > 0 || e.deltaX > 0) {
-          goToPage(currentPage + 1);
+          goToPage(currentPageRef.current + 1);
         } else if (e.deltaY < 0 || e.deltaX < 0) {
-          goToPage(currentPage - 1);
+          goToPage(currentPageRef.current - 1);
         }
 
         wheelTimeout = setTimeout(() => {
@@ -778,7 +956,7 @@ export default function SuttaReader({ sutta }) {
       wrapper.removeEventListener('wheel', handleWheel);
       if (wheelTimeout) clearTimeout(wheelTimeout);
     };
-  }, [isPagedMode, currentPage, goToPage]);
+  }, [isPagedMode, goToPage]);
 
   // Keyboard navigation in Paged mode
   useEffect(() => {
@@ -792,22 +970,22 @@ export default function SuttaReader({ sutta }) {
 
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
         e.preventDefault();
-        goToPage(currentPage + 1);
+        goToPage(currentPageRef.current + 1);
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
-        goToPage(currentPage - 1);
+        goToPage(currentPageRef.current - 1);
       } else if (e.key === 'Home') {
         e.preventDefault();
         goToPage(1);
       } else if (e.key === 'End') {
         e.preventDefault();
-        goToPage(totalPages);
+        goToPage(totalPagesRef.current);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPagedMode, currentPage, totalPages, goToPage]);
+  }, [isPagedMode, goToPage]);
 
   // Touch events in Paged mode
   const handleTouchStart = (e) => {
@@ -823,9 +1001,9 @@ export default function SuttaReader({ sutta }) {
 
     if (Math.abs(diffX) > 40 && Math.abs(diffX) > Math.abs(diffY)) {
       if (diffX < 0) {
-        goToPage(currentPage + 1);
+        goToPage(currentPageRef.current + 1);
       } else {
-        goToPage(currentPage - 1);
+        goToPage(currentPageRef.current - 1);
       }
     }
   };
@@ -837,20 +1015,11 @@ export default function SuttaReader({ sutta }) {
     if (isPagedMode) {
       const intervalMs = Math.max(1500, (15 / autoScrollSpeed) * 1000);
       const intervalId = setInterval(() => {
-        setCurrentPage(prev => {
-          if (prev >= totalPages) {
-            setAutoScroll(false);
-            return prev;
-          }
-          const nextPage = prev + 1;
-          const el = getActiveColumnContainer();
-          if (el) {
-            const width = el.clientWidth;
-            const gap = 40;
-            el.scrollTo({ left: (nextPage - 1) * (width + gap), behavior: 'smooth' });
-          }
-          return nextPage;
-        });
+        if (currentPageRef.current >= totalPagesRef.current) {
+          setAutoScroll(false);
+          return;
+        }
+        goToPage(currentPageRef.current + 1);
       }, intervalMs);
 
       return () => clearInterval(intervalId);
@@ -884,7 +1053,7 @@ export default function SuttaReader({ sutta }) {
 
       return () => cancelAnimationFrame(animationFrameId);
     }
-  }, [autoScroll, autoScrollSpeed, isPagedMode, totalPages, setAutoScroll, getActiveColumnContainer]);
+  }, [autoScroll, autoScrollSpeed, isPagedMode, totalPages, setAutoScroll, getActiveColumnContainer, goToPage]);
 
   // Restore scroll position when loading/switching sutta
   useEffect(() => {
@@ -897,30 +1066,18 @@ export default function SuttaReader({ sutta }) {
         calculatePagination();
       } else if (!isPagedMode && scrollAreaRef.current) {
         scrollAreaRef.current.scrollTop = savedScroll;
-
-        const scrollTop = scrollAreaRef.current.scrollTop;
-        const scrollHeight = scrollAreaRef.current.scrollHeight;
-        const clientHeight = scrollAreaRef.current.clientHeight;
-        const maxScroll = scrollHeight - clientHeight;
-        const progressVal = maxScroll > 0 ? (scrollTop / maxScroll) * 100 : 0;
-        setProgress(progressVal);
       }
     }, 150);
 
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sutta.id, isPagedMode, calculatePagination, getActiveColumnContainer]);
 
-  // Scroll handler for progress bar and auto-bookmarking in Scroll Mode
+  // Scroll handler for auto-bookmarking in Scroll Mode
   const handleScroll = useCallback(() => {
     if (!scrollAreaRef.current || isPagedMode) return;
 
     const scrollTop = scrollAreaRef.current.scrollTop;
-    const scrollHeight = scrollAreaRef.current.scrollHeight;
-    const clientHeight = scrollAreaRef.current.clientHeight;
-
-    const maxScroll = scrollHeight - clientHeight;
-    const progressVal = maxScroll > 0 ? (scrollTop / maxScroll) * 100 : 0;
-    setProgress(progressVal);
 
     if (scrollSaveTimeoutRef.current) clearTimeout(scrollSaveTimeoutRef.current);
     scrollSaveTimeoutRef.current = setTimeout(() => {
@@ -962,9 +1119,16 @@ export default function SuttaReader({ sutta }) {
 
   const updateSuttaContent = useCallback((newHtml, skipOrphanCheck = false) => {
     if (!skipOrphanCheck) {
-      const doc = new DOMParser().parseFromString(newHtml, 'text/html');
-      const marks = doc.querySelectorAll('mark.annotated');
-      const existingIds = new Set(Array.from(marks).map(m => m.dataset.annotationId));
+      const editorEl = document.querySelector('.full-editor');
+      let existingIds;
+      if (editorEl) {
+        const marks = editorEl.querySelectorAll('mark.annotated');
+        existingIds = new Set(Array.from(marks).map(m => m.dataset.annotationId));
+      } else {
+        const doc = new DOMParser().parseFromString(newHtml, 'text/html');
+        const marks = doc.querySelectorAll('mark.annotated');
+        existingIds = new Set(Array.from(marks).map(m => m.dataset.annotationId));
+      }
       
       const orphanedIds = Object.keys(sutta.annotations || {}).filter(id => {
         const anno = sutta.annotations[id];
@@ -977,9 +1141,8 @@ export default function SuttaReader({ sutta }) {
           orphanedIds.forEach(id => removeAnnotation(sutta.id, id));
           updateSutta(sutta.id, { htmlContent: newHtml });
         } else {
-          const editor = document.querySelector('.full-editor');
-          if (editor) {
-            editor.innerHTML = migrateSuttaToHtml(sutta);
+          if (editorEl) {
+            editorEl.innerHTML = sutta.htmlContent || migrateSuttaToHtml(sutta);
           }
         }
         return;
@@ -987,6 +1150,7 @@ export default function SuttaReader({ sutta }) {
     }
     updateSutta(sutta.id, { htmlContent: newHtml });
   }, [sutta, updateSutta, removeAnnotation]);
+
 
   const handleRemoveMark = useCallback((annotationId) => {
     const mark = document.querySelector(`mark[data-annotation-id="${annotationId}"]`);
@@ -1173,10 +1337,12 @@ export default function SuttaReader({ sutta }) {
       isEditingSummary ? (
         <textarea
           className="form-textarea"
+          spellCheck={false}
           style={{ width: '100%', height: isPagedMode ? '100%' : '400px', minHeight: isPagedMode ? 0 : '400px', padding: 16, fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6, border: 'none', background: 'transparent', resize: isPagedMode ? 'none' : 'vertical' }}
           placeholder="Dán bản giải thích / tóm tắt từ AI vào đây (Hỗ trợ Markdown)..."
-          value={sutta.summaryContent || ''}
-          onChange={e => updateSutta(sutta.id, { summaryContent: e.target.value })}
+          value={localSummary}
+          onChange={handleSummaryChange}
+          onBlur={handleSummaryBlur}
           autoFocus
         />
       ) : (
@@ -1222,26 +1388,14 @@ export default function SuttaReader({ sutta }) {
   return (
     <div className="reader-container" style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', position: 'relative', background: 'var(--bg)', color: 'var(--text)' }}>
       {/* Sleek Reading Progress Bar */}
-      <div 
-        style={{
-          width: '100%',
-          height: '4px',
-          background: 'var(--bg3)',
-          zIndex: 90,
-          flexShrink: 0
-        }}
-        id="reading-progress-bar-container"
-      >
-        <div 
-          style={{
-            width: `${progress}%`,
-            height: '100%',
-            background: 'var(--annotation-color)',
-            transition: 'width 0.1s ease-out',
-          }} 
-          id="reading-progress-bar"
-        />
-      </div>
+      <ReadingProgressBar
+        targetRef={scrollAreaRef}
+        isPagedMode={isPagedMode}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        suttaId={sutta.id}
+        scrollPosition={sutta.scrollPosition || 0}
+      />
 
       {isPagedMode ? (
         <div className="editor-area paged-mode" style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -1253,9 +1407,11 @@ export default function SuttaReader({ sutta }) {
               onClose={() => setFindReplace(prev => ({ ...prev, visible: false }))}
               updateSuttaContent={updateSuttaContent}
               isEditingSummary={isEditingSummary}
-              summaryContent={sutta.summaryContent}
+              showSummary={showSummary}
+              summaryContent={localSummary}
               suttaId={sutta.id}
               updateSutta={updateSutta}
+              onUpdateSummary={handleUpdateSummaryFromReplace}
             />
           )}
 
@@ -1305,19 +1461,28 @@ export default function SuttaReader({ sutta }) {
             </button>
 
             <div className="paged-nav-info">
-              <span>Trang {currentPage} / {totalPages}</span>
+              <span>Trang {sliderPage} / {totalPages}</span>
               {totalPages > 1 && (
                 <input 
                   type="range" 
                   min="1" 
                   max={totalPages} 
-                  value={currentPage} 
-                  onChange={(e) => goToPage(Number(e.target.value))}
+                  value={sliderPage} 
+                  onChange={(e) => {
+                    setSliderPage(Number(e.target.value));
+                  }}
+                  onPointerUp={(e) => {
+                    goToPage(Number(e.target.value), true);
+                  }}
+                  onKeyUp={(e) => {
+                    goToPage(Number(e.target.value), true);
+                  }}
                   className="paged-slider"
                   title={`Kéo để đến trang 1 - ${totalPages}`}
                 />
               )}
             </div>
+
 
             <button 
               className="btn btn-sm btn-ghost paged-nav-btn" 
@@ -1384,9 +1549,11 @@ export default function SuttaReader({ sutta }) {
               onClose={() => setFindReplace(prev => ({ ...prev, visible: false }))}
               updateSuttaContent={updateSuttaContent}
               isEditingSummary={isEditingSummary}
-              summaryContent={sutta.summaryContent}
+              showSummary={showSummary}
+              summaryContent={localSummary}
               suttaId={sutta.id}
               updateSutta={updateSutta}
+              onUpdateSummary={handleUpdateSummaryFromReplace}
             />
           )}
 

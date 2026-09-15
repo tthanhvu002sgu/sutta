@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { useApp } from '../context/AppContext';
 
-export default function Sidebar({ onUpload, mobileOpen, onCloseMobile }) {
+function Sidebar({ onUpload, mobileOpen, onCloseMobile }) {
   const { suttas, activeSuttaId, setActiveSuttaId, deleteSutta, setView, view } = useApp();
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState(false);
@@ -88,3 +88,5 @@ export default function Sidebar({ onUpload, mobileOpen, onCloseMobile }) {
     </>
   );
 }
+
+export default memo(Sidebar);

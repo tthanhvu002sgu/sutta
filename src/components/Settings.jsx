@@ -2,13 +2,10 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 
 const FONTS = ['Lora', 'Times New Roman', 'Google Sans'];
-const FONT_SIZES = [13, 14, 15, 16, 17, 18, 19, 20, 22, 24];
 
 export default function Settings() {
   const { suttas, settings, updateSetting, restoreData, syncToGist, syncFromGist, copyShareUrl } = useApp();
   const [syncStatus, setSyncStatus] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
-  const colorRef = { current: null };
 
   const handleExportData = () => {
     const dataStr = JSON.stringify(suttas, null, 2);
@@ -340,7 +337,7 @@ export default function Settings() {
               className="text-input"
               value={settings.githubToken || ''}
               onChange={e => {
-                const clean = e.target.value.replace(/[^\x00-\x7F]/g, '').trim();
+                const clean = e.target.value.replace(/[^\x20-\x7E]/g, '').trim();
                 updateSetting('githubToken', clean);
               }}
               placeholder="ghp_..."
@@ -358,7 +355,7 @@ export default function Settings() {
               className="text-input"
               value={settings.gistId || ''}
               onChange={e => {
-                let clean = e.target.value.replace(/[^\x00-\x7F]/g, '').trim();
+                let clean = e.target.value.replace(/[^\x20-\x7E]/g, '').trim();
                 if (clean.includes('/')) {
                   clean = clean.split('/').filter(Boolean).pop();
                 }
@@ -441,7 +438,6 @@ function getFontCSS(name) {
 }
 
 function ColorPicker({ value, onChange, id }) {
-  const inputRef = { current: null };
   return (
     <div className="color-picker-wrap">
       <div

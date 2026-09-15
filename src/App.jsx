@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import Sidebar from './components/Sidebar';
@@ -7,7 +7,7 @@ import Settings from './components/Settings';
 import UploadModal from './components/UploadModal';
 
 function AppShell() {
-  const { activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation } = useApp();
+  const { activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
   const [showUpload, setShowUpload] = useState(false);
   const [rightSidebarWidth, setRightSidebarWidth] = useState(300);
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -15,6 +15,10 @@ function AppShell() {
   const exportBtnRef = useRef(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileRightSidebarOpen, setMobileRightSidebarOpen] = useState(false);
+
+  const onCloseMobileRightSidebar = useCallback(() => {
+    setMobileRightSidebarOpen(false);
+  }, []);
 
   const toggleExportMenu = useCallback(() => {
     if (!showExportMenu && exportBtnRef.current) {
@@ -637,100 +641,13 @@ function AppShell() {
               </button>
             </div>
             <div className="sidebar-list" style={{ padding: 12 }}>
-              {Object.entries(activeSutta.annotations || {}).length === 0 ? (
-                <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', marginTop: 20, lineHeight: 1.6 }}>
-                  Chưa có chú giải nào.<br />
-                  Bấm <strong>"+ Thêm chú giải"</strong> ở trên hoặc bôi đen văn bản để tạo chú thích.
-                </div>
-              ) : (
-                Object.entries(activeSutta.annotations).map(([id, anno]) => {
-                  const isStandalone = anno.standalone || (id && id.startsWith('anno-standalone-'));
-                  return (
-                    <div
-                      key={id}
-                      id={`sidebar-anno-${id}`}
-                      style={{
-                        marginBottom: 12,
-                        padding: '12px 40px 12px 12px',
-                        background: 'var(--bg)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 4,
-                        cursor: 'pointer',
-                        transition: 'border-color 0.15s, box-shadow 0.15s',
-                        position: 'relative'
-                      }}
-                      onMouseOver={(e) => e.currentTarget.style.borderColor = 'var(--text)'}
-                      onMouseOut={(e) => e.currentTarget.style.borderColor = 'var(--border)'}
-                      onClick={() => {
-                        if (isStandalone) {
-                          window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone: true } }));
-                        } else {
-                          const mark = document.querySelector(`mark[data-annotation-id="${id}"]`);
-                          if (mark) {
-                            mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            const originalBg = mark.style.background;
-                            mark.style.background = 'color-mix(in srgb, var(--annotation-color) 25%, transparent)';
-                            setTimeout(() => mark.style.background = originalBg, 1500);
-                            if (window.innerWidth <= 768) {
-                              setMobileRightSidebarOpen(false);
-                            }
-                          }
-                        }
-                      }}
-                    >
-                      {isStandalone ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                          <span style={{ fontSize: 11, padding: '1px 6px', background: 'rgba(192, 57, 43, 0.12)', color: 'var(--annotation-color)', borderRadius: 3, fontWeight: 600 }}>
-                            📌 {anno.word ? anno.word : 'Chú giải chung'}
-                          </span>
-                        </div>
-                      ) : (
-                        anno.word && (
-                          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--annotation-color)', marginBottom: 4 }}>
-                            {anno.word}
-                          </div>
-                        )
-                      )}
-                      <div style={{ fontSize: 13, color: 'var(--text)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>
-                        {anno.note}
-                      </div>
-                      <div style={{ position: 'absolute', top: 8, right: 8, display: 'flex', gap: 4 }}>
-                        <button
-                          className="icon-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone } }));
-                          }}
-                          title="Sửa"
-                        >
-                          ✎
-                        </button>
-                        <button
-                          className="icon-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (window.confirm('Xóa chú giải này?')) {
-                              removeAnnotation(activeSutta.id, id);
-                              if (!isStandalone) {
-                                const mark = document.querySelector(`mark[data-annotation-id="${id}"]`);
-                                if (mark) {
-                                  const parent = mark.parentNode;
-                                  while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
-                                  parent.removeChild(mark);
-                                }
-                              }
-                            }
-                          }}
-                          title="Xóa"
-                          style={{ color: '#c0392b' }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
+              <RightSidebarAnnotations
+                annotations={activeSutta.annotations}
+                suttaId={activeSutta.id}
+                onCloseMobile={onCloseMobileRightSidebar}
+                removeAnnotation={removeAnnotation}
+                updateSutta={updateSutta}
+              />
             </div>
           </div>
         </>
@@ -741,6 +658,122 @@ function AppShell() {
     </div>
   );
 }
+
+const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
+  annotations,
+  suttaId,
+  onCloseMobile,
+  removeAnnotation,
+  updateSutta,
+}) {
+  const entries = useMemo(() => Object.entries(annotations || {}), [annotations]);
+
+  if (entries.length === 0) {
+    return (
+      <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', marginTop: 20, lineHeight: 1.6 }}>
+        Chưa có chú giải nào.<br />
+        Bấm <strong>"+ Thêm chú giải"</strong> ở trên hoặc bôi đen văn bản để tạo chú thích.
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {entries.map(([id, anno]) => {
+        const isStandalone = anno.standalone || (id && id.startsWith('anno-standalone-'));
+        return (
+          <div
+            key={id}
+            id={`sidebar-anno-${id}`}
+            style={{
+              marginBottom: 12,
+              padding: '12px 40px 12px 12px',
+              background: 'var(--bg)',
+              border: '1px solid var(--border)',
+              borderRadius: 4,
+              cursor: 'pointer',
+              transition: 'border-color 0.15s, box-shadow 0.15s',
+              position: 'relative'
+            }}
+            onMouseOver={(e) => e.currentTarget.style.borderColor = 'var(--text)'}
+            onMouseOut={(e) => e.currentTarget.style.borderColor = 'var(--border)'}
+            onClick={() => {
+              if (isStandalone) {
+                window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone: true } }));
+              } else {
+                const mark = document.querySelector(`mark[data-annotation-id="${id}"]`);
+                if (mark) {
+                  mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  const originalBg = mark.style.background;
+                  mark.style.background = 'color-mix(in srgb, var(--annotation-color) 25%, transparent)';
+                  setTimeout(() => mark.style.background = originalBg, 1500);
+                  if (window.innerWidth <= 768 && onCloseMobile) {
+                    onCloseMobile();
+                  }
+                }
+              }
+            }}
+          >
+            {isStandalone ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <span style={{ fontSize: 11, padding: '1px 6px', background: 'rgba(192, 57, 43, 0.12)', color: 'var(--annotation-color)', borderRadius: 3, fontWeight: 600 }}>
+                  📌 {anno.word ? anno.word : 'Chú giải chung'}
+                </span>
+              </div>
+            ) : (
+              anno.word && (
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--annotation-color)', marginBottom: 4 }}>
+                  {anno.word}
+                </div>
+              )
+            )}
+            <div style={{ fontSize: 13, color: 'var(--text)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>
+              {anno.note}
+            </div>
+            <div style={{ position: 'absolute', top: 8, right: 8, display: 'flex', gap: 4 }}>
+              <button
+                className="icon-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone } }));
+                }}
+                title="Sửa"
+              >
+                ✎
+              </button>
+              <button
+                className="icon-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (window.confirm('Xóa chú giải này?')) {
+                    removeAnnotation(suttaId, id);
+                    if (!isStandalone) {
+                      const mark = document.querySelector(`mark[data-annotation-id="${id}"]`);
+                      if (mark) {
+                        const editor = mark.closest('.full-editor');
+                        const parent = mark.parentNode;
+                        while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+                        parent.removeChild(mark);
+                        if (editor && updateSutta) {
+                          updateSutta(suttaId, { htmlContent: editor.innerHTML });
+                        }
+                      }
+                    }
+                  }
+                }}
+                title="Xóa"
+                style={{ color: '#c0392b' }}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+});
+
 
 export default function App() {
   return (

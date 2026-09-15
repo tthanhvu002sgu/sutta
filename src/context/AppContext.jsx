@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { get, set } from 'idb-keyval';
 import { initialSuttas } from '../data/initialData';
 
@@ -241,12 +241,59 @@ export function AppProvider({ children }) {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [isLoaded, suttas, view, activeSuttaId, showSummary]);
 
-  // Persist Suttas
+  // Persist Suttas (Debounced 1200ms with Emergency Flush on beforeunload & visibilitychange)
+  const suttasRef = useRef(suttas);
   useEffect(() => {
-    if (isLoaded) {
-      set('sutta-suttas', suttas).catch(err => console.error('Failed to save suttas', err));
+    suttasRef.current = suttas;
+  }, [suttas]);
+
+  const pendingSaveRef = useRef(false);
+  const saveTimeoutRef = useRef(null);
+  const isFirstLoadRef = useRef(true);
+
+  const flushSuttas = useCallback(() => {
+    if (pendingSaveRef.current) {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
+      pendingSaveRef.current = false;
+      set('sutta-suttas', suttasRef.current).catch(err => console.error('Failed to save suttas', err));
     }
-  }, [suttas, isLoaded]);
+  }, []);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (isFirstLoadRef.current) {
+      isFirstLoadRef.current = false;
+      return;
+    }
+    pendingSaveRef.current = true;
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    saveTimeoutRef.current = setTimeout(() => {
+      flushSuttas();
+    }, 1200);
+  }, [suttas, isLoaded, flushSuttas]);
+
+  useEffect(() => {
+    const handleEmergencyFlush = () => {
+      flushSuttas();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushSuttas();
+      }
+    };
+
+    window.addEventListener('beforeunload', handleEmergencyFlush);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleEmergencyFlush);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      flushSuttas();
+    };
+  }, [flushSuttas]);
 
   // Persist Settings & Apply CSS
   useEffect(() => {
@@ -302,26 +349,29 @@ export function AppProvider({ children }) {
     }
   }, [view, activeSuttaId, showSummary, settings, showToast]);
 
-  const activeSutta = suttas.find(s => s.id === activeSuttaId) || null;
+  const activeSutta = useMemo(() => {
+    return suttas.find(s => s.id === activeSuttaId) || null;
+  }, [suttas, activeSuttaId]);
 
-  function addSutta(sutta) {
+  const addSutta = useCallback((sutta) => {
     setSuttas(prev => [sutta, ...prev]);
     setActiveSuttaId(sutta.id);
-  }
+  }, []);
 
-  function deleteSutta(id) {
+  const deleteSutta = useCallback((id) => {
     setSuttas(prev => prev.filter(s => s.id !== id));
-    if (activeSuttaId === id) {
-      const remaining = suttas.filter(s => s.id !== id);
-      setActiveSuttaId(remaining[0]?.id || null);
-    }
-  }
+    setActiveSuttaId(currentActive => {
+      if (currentActive !== id) return currentActive;
+      const remaining = suttasRef.current.filter(s => s.id !== id);
+      return remaining[0]?.id || null;
+    });
+  }, []);
 
-  function updateSutta(id, updates) {
+  const updateSutta = useCallback((id, updates) => {
     setSuttas(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s));
-  }
+  }, []);
 
-  function addAnnotation(suttaId, tokenKey, word, note, extraProps = {}) {
+  const addAnnotation = useCallback((suttaId, tokenKey, word, note, extraProps = {}) => {
     setSuttas(prev => prev.map(s => {
       if (s.id !== suttaId) return s;
       return {
@@ -329,31 +379,31 @@ export function AppProvider({ children }) {
         annotations: { ...s.annotations, [tokenKey]: { word, note, ...extraProps } }
       };
     }));
-  }
+  }, []);
 
-  function removeAnnotation(suttaId, tokenKey) {
+  const removeAnnotation = useCallback((suttaId, tokenKey) => {
     setSuttas(prev => prev.map(s => {
       if (s.id !== suttaId) return s;
       const annotations = { ...s.annotations };
       delete annotations[tokenKey];
       return { ...s, annotations };
     }));
-  }
+  }, []);
 
-  function updateSetting(key, value) {
+  const updateSetting = useCallback((key, value) => {
     setSettings(prev => ({ ...prev, [key]: value }));
-  }
+  }, []);
   
-  function restoreData(importedSuttas) {
+  const restoreData = useCallback((importedSuttas) => {
     setSuttas(importedSuttas);
     setActiveSuttaId(importedSuttas[0]?.id || null);
-  }
+  }, []);
 
-  async function syncToGist() {
+  const syncToGist = useCallback(async () => {
     const rawToken = settings.githubToken || '';
     const rawGistId = settings.gistId || '';
-    const cleanToken = rawToken.replace(/[^\x00-\x7F]/g, '').replace(/^(token|bearer)\s+/i, '').trim();
-    let cleanGistId = rawGistId.replace(/[^\x00-\x7F]/g, '').trim();
+    const cleanToken = rawToken.replace(/[^\x20-\x7E]/g, '').replace(/^(token|bearer)\s+/i, '').trim();
+    let cleanGistId = rawGistId.replace(/[^\x20-\x7E]/g, '').trim();
     if (cleanGistId.includes('/')) {
       cleanGistId = cleanGistId.split('/').filter(Boolean).pop();
     }
@@ -383,13 +433,13 @@ export function AppProvider({ children }) {
       }
       throw new Error(errJson.message || `Lỗi khi lưu lên Gist (HTTP ${response.status})`);
     }
-  }
+  }, [settings.githubToken, settings.gistId, suttas]);
 
-  async function syncFromGist() {
+  const syncFromGist = useCallback(async () => {
     const rawToken = settings.githubToken || '';
     const rawGistId = settings.gistId || '';
-    const cleanToken = rawToken.replace(/[^\x00-\x7F]/g, '').replace(/^(token|bearer)\s+/i, '').trim();
-    let cleanGistId = rawGistId.replace(/[^\x00-\x7F]/g, '').trim();
+    const cleanToken = rawToken.replace(/[^\x20-\x7E]/g, '').replace(/^(token|bearer)\s+/i, '').trim();
+    let cleanGistId = rawGistId.replace(/[^\x20-\x7E]/g, '').trim();
     if (cleanGistId.includes('/')) {
       cleanGistId = cleanGistId.split('/').filter(Boolean).pop();
     }
@@ -423,36 +473,51 @@ export function AppProvider({ children }) {
     
     const importedSuttas = JSON.parse(content);
     restoreData(importedSuttas);
-  }
+  }, [settings.githubToken, settings.gistId, restoreData]);
+
+  const contextValue = useMemo(() => ({
+    suttas, activeSutta, activeSuttaId, setActiveSuttaId,
+    view, setView,
+    annotationMode, setAnnotationMode,
+    showSummary, setShowSummary,
+    autoScroll, setAutoScroll,
+    autoScrollSpeed, setAutoScrollSpeed,
+    isDeepMode, setIsDeepMode,
+    showRightSidebar, setShowRightSidebar,
+    settings, updateSetting,
+    addSutta, deleteSutta, updateSutta,
+    addAnnotation, removeAnnotation,
+    restoreData,
+    syncToGist, syncFromGist,
+    copyShareUrl,
+    toastMessage,
+    showToast,
+  }), [
+    suttas, activeSutta, activeSuttaId,
+    view, annotationMode, showSummary,
+    autoScroll, autoScrollSpeed, isDeepMode, showRightSidebar,
+    settings, updateSetting,
+    addSutta, deleteSutta, updateSutta,
+    addAnnotation, removeAnnotation,
+    restoreData,
+    syncToGist, syncFromGist,
+    copyShareUrl,
+    toastMessage,
+    showToast,
+  ]);
 
   if (!isLoaded) {
     return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: 'var(--bg)', color: 'var(--text)' }}>Đang tải dữ liệu...</div>;
   }
 
   return (
-    <AppContext.Provider value={{
-      suttas, activeSutta, activeSuttaId, setActiveSuttaId,
-      view, setView,
-      annotationMode, setAnnotationMode,
-      showSummary, setShowSummary,
-      autoScroll, setAutoScroll,
-      autoScrollSpeed, setAutoScrollSpeed,
-      isDeepMode, setIsDeepMode,
-      showRightSidebar, setShowRightSidebar,
-      settings, updateSetting,
-      addSutta, deleteSutta, updateSutta,
-      addAnnotation, removeAnnotation,
-      restoreData,
-      syncToGist, syncFromGist,
-      copyShareUrl,
-      toastMessage,
-      showToast,
-    }}>
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useApp() {
   return useContext(AppContext);
 }
