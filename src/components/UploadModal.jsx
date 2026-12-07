@@ -1,11 +1,13 @@
 import { useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
+import { textToHtml } from '../utils/markdownHtml';
+import { IconUpload, IconClose } from './Icons';
 
 function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-// Parse plain text into sutta content structure
+// Parse plain text into sutta content structure (kept for backward compatibility)
 function parseText(text) {
   const lines = text.split('\n').filter(l => l.trim());
   const sections = [];
@@ -32,27 +34,8 @@ function parseText(text) {
       });
     }
   }
-  if (current && current.blocks.length > 0) sections.push(current);
+  if (current && (current.blocks.length > 0 || current.heading)) sections.push(current);
   return sections;
-}
-
-function escapeHtml(str) {
-  if (!str) return '';
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function generateHtmlContent(content) {
-  let html = '';
-  content?.forEach(section => {
-    if (section.heading) html += `<h2>${escapeHtml(section.heading)}</h2>`;
-    section.blocks?.forEach(block => {
-      html += `<p class="sutta-paragraph">${escapeHtml(block.text)}</p>`;
-    });
-  });
-  return html || '<p class="sutta-paragraph"><br/></p>';
 }
 
 export default function UploadModal({ onClose }) {
@@ -60,6 +43,7 @@ export default function UploadModal({ onClose }) {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [text, setText] = useState('');
+  const [formatMode, setFormatMode] = useState('markdown'); // 'markdown' | 'plain'
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef();
 
@@ -69,6 +53,9 @@ export default function UploadModal({ onClose }) {
     reader.onload = e => {
       setText(e.target.result);
       if (!title) setTitle(file.name.replace(/\.[^.]+$/, ''));
+      if (file.name.toLowerCase().endsWith('.md')) {
+        setFormatMode('markdown');
+      }
     };
     reader.readAsText(file, 'utf-8');
   }
@@ -87,7 +74,9 @@ export default function UploadModal({ onClose }) {
       alert('Nội dung kinh không hợp lệ. Vui lòng nhập văn bản.');
       return;
     }
-    const htmlContent = generateHtmlContent(content);
+    // Store raw block HTML so toggling Markdown ON/OFF on the main reader
+    // switches non-destructively between formatted Markdown and plain text.
+    const htmlContent = textToHtml(text, { enableMarkdown: false });
     addSutta({
       id: 'sutta-' + generateId(),
       title: title.trim(),
@@ -95,22 +84,27 @@ export default function UploadModal({ onClose }) {
       createdAt: new Date().toISOString().slice(0, 10),
       content,
       htmlContent,
+      markdownSource: formatMode === 'markdown' ? text : undefined,
       annotations: {}
     });
     onClose();
   }
 
-
   return (
-    <div className="modal-overlay">
+    <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal">
-        <div className="modal-title">📜 Thêm bài kinh mới</div>
+        <div className="modal-header">
+          <h2 className="modal-title">Thêm bài kinh mới</h2>
+          <button className="icon-btn" onClick={onClose} title="Đóng" aria-label="Đóng">
+            <IconClose size={16} />
+          </button>
+        </div>
 
         <div className="form-group">
-          <label className="form-label">Tên bài kinh *</label>
+          <label className="form-label" htmlFor="upload-title">Tên bài kinh</label>
           <input
             className="form-input"
-            placeholder="Ví dụ: Kinh Pháp Cú - Phẩm Song Yếu"
+            placeholder="Ví dụ: Kinh Pháp Cú, Phẩm Song Yếu"
             value={title}
             onChange={e => setTitle(e.target.value)}
             id="upload-title"
@@ -118,10 +112,10 @@ export default function UploadModal({ onClose }) {
         </div>
 
         <div className="form-group">
-          <label className="form-label">Phụ đề / Tên Pali</label>
+          <label className="form-label" htmlFor="upload-subtitle">Phụ đề hoặc tên Pāli</label>
           <input
             className="form-input"
-            placeholder="Ví dụ: Dhammapada - Yamaka Vagga"
+            placeholder="Ví dụ: Dhammapada, Yamaka Vagga"
             value={subtitle}
             onChange={e => setSubtitle(e.target.value)}
             id="upload-subtitle"
@@ -129,7 +123,26 @@ export default function UploadModal({ onClose }) {
         </div>
 
         <div className="form-group">
-          <label className="form-label">Nội dung kinh</label>
+          <div className="form-label-row">
+            <label className="form-label" htmlFor="upload-text" style={{ marginBottom: 0 }}>Nội dung kinh</label>
+            <div className="segmented-control" role="radiogroup" aria-label="Định dạng nội dung">
+              <button
+                type="button"
+                className={`segmented-option${formatMode === 'markdown' ? ' active' : ''}`}
+                onClick={() => setFormatMode('markdown')}
+              >
+                Markdown &amp; thường
+              </button>
+              <button
+                type="button"
+                className={`segmented-option${formatMode === 'plain' ? ' active' : ''}`}
+                onClick={() => setFormatMode('plain')}
+              >
+                Văn bản thuần
+              </button>
+            </div>
+          </div>
+
           <div
             className={`upload-zone${dragOver ? ' drag-over' : ''}`}
             style={{ marginBottom: 10 }}
@@ -138,9 +151,9 @@ export default function UploadModal({ onClose }) {
             onDrop={handleDrop}
             onClick={() => fileRef.current?.click()}
           >
-            <div className="upload-zone-icon">📄</div>
+            <div className="upload-zone-icon"><IconUpload size={22} /></div>
             <div className="upload-zone-text">
-              <strong>Kéo thả file .txt</strong> vào đây hoặc click để chọn file
+              <strong>Kéo thả file .md hoặc .txt</strong> vào đây, hoặc nhấn để chọn file
             </div>
             <input
               ref={fileRef}
@@ -152,16 +165,12 @@ export default function UploadModal({ onClose }) {
           </div>
           <textarea
             className="form-textarea"
-            placeholder={`Hoặc nhập trực tiếp nội dung kinh...\n\n# Dùng dấu # để tạo tiêu đề section\n\nMỗi đoạn văn là một dòng riêng biệt.`}
+            placeholder={`Dán nội dung Markdown hoặc văn bản thuần vào đây...\n\nHỗ trợ tiêu đề (#, ##), **in đậm**, *in nghiêng*, > trích dẫn, danh sách, bảng và đường kẻ ---.`}
             value={text}
             onChange={e => setText(e.target.value)}
             style={{ minHeight: 180 }}
             id="upload-text"
           />
-        </div>
-
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4, lineHeight: 1.6 }}>
-          💡 <strong>Định dạng:</strong> Dùng <code style={{ background: 'var(--bg3)', padding: '1px 4px', borderRadius: 2 }}># Tên section</code> để tạo tiêu đề. Mỗi đoạn văn là một dòng.
         </div>
 
         <div className="modal-actions">

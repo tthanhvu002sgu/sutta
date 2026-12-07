@@ -5,6 +5,28 @@ import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
 import Settings from './components/Settings';
 import UploadModal from './components/UploadModal';
+import {
+  IconMenu,
+  IconFocus,
+  IconBookOpen,
+  IconNotes,
+  IconScroll,
+  IconPaged,
+  IconMarkdown,
+  IconPlay,
+  IconPause,
+  IconSun,
+  IconSepia,
+  IconMoon,
+  IconDownload,
+  IconLink,
+  IconClose,
+  IconPlus,
+  IconEdit,
+  IconTrash,
+  IconDharma,
+  IconFileText,
+} from './components/Icons';
 
 function AppShell() {
   const { activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
@@ -218,19 +240,47 @@ function AppShell() {
       }
     });
 
-    const h2s = tempDiv.querySelectorAll('h2');
-    h2s.forEach(h2 => {
+    tempDiv.querySelectorAll('strong, b').forEach(el => {
+      el.replaceWith(document.createTextNode(`**${el.textContent}**`));
+    });
+    tempDiv.querySelectorAll('em, i').forEach(el => {
+      el.replaceWith(document.createTextNode(`*${el.textContent}*`));
+    });
+    tempDiv.querySelectorAll('code').forEach(el => {
+      if (el.parentElement?.tagName !== 'PRE') {
+        el.replaceWith(document.createTextNode(`\`${el.textContent}\``));
+      }
+    });
+    tempDiv.querySelectorAll('hr').forEach(el => {
+      el.replaceWith(document.createTextNode('\n---\n\n'));
+    });
+    tempDiv.querySelectorAll('blockquote').forEach(bq => {
+      const lines = (bq.textContent || '').trim().split('\n').map(l => `> ${l.trim()}`).join('\n');
+      bq.replaceWith(document.createTextNode(`\n${lines}\n\n`));
+    });
+    tempDiv.querySelectorAll('ul li').forEach(li => {
+      li.replaceWith(document.createTextNode(`- ${li.textContent}\n`));
+    });
+    tempDiv.querySelectorAll('ol').forEach(ol => {
+      let idx = 1;
+      ol.querySelectorAll('li').forEach(li => {
+        li.replaceWith(document.createTextNode(`${idx++}. ${li.textContent}\n`));
+      });
+    });
+    tempDiv.querySelectorAll('h2').forEach(h2 => {
       h2.replaceWith(document.createTextNode(`\n## ${h2.textContent}\n\n`));
     });
-
-    const ps = tempDiv.querySelectorAll('p');
-    ps.forEach(p => {
+    tempDiv.querySelectorAll('h3').forEach(h3 => {
+      h3.replaceWith(document.createTextNode(`\n### ${h3.textContent}\n\n`));
+    });
+    tempDiv.querySelectorAll('h4').forEach(h4 => {
+      h4.replaceWith(document.createTextNode(`\n#### ${h4.textContent}\n\n`));
+    });
+    tempDiv.querySelectorAll('p').forEach(p => {
       p.replaceWith(document.createTextNode(`\n${p.textContent}\n\n`));
     });
-
-    const divs = tempDiv.querySelectorAll('div');
-    divs.forEach(div => {
-       div.replaceWith(document.createTextNode(`\n${div.textContent}\n`));
+    tempDiv.querySelectorAll('div').forEach(div => {
+      div.replaceWith(document.createTextNode(`\n${div.textContent}\n`));
     });
 
     let mdText = tempDiv.textContent;
@@ -328,18 +378,18 @@ function AppShell() {
           <button
             className={`btn btn-sm ${showRightSidebar ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setShowRightSidebar(!showRightSidebar)}
-            title={showRightSidebar ? 'Ẩn Sidebar chú giải' : 'Hiện Sidebar chú giải'}
-            style={{ fontSize: 12, padding: '3px 10px' }}
+            title={showRightSidebar ? 'Ẩn khung chú giải' : 'Hiện khung chú giải'}
           >
-            {showRightSidebar ? '📝 Sidebar Chú giải: ON' : '📝 Sidebar Chú giải: OFF'}
+            <IconNotes size={14} />
+            <span>{showRightSidebar ? 'Chú giải: Bật' : 'Chú giải: Tắt'}</span>
           </button>
           <button
             className="btn btn-sm btn-primary"
             onClick={() => setIsDeepMode(false)}
-            title="Thoát Chế độ đọc tập trung (Phím F11 hoặc ESC)"
-            style={{ fontSize: 12, padding: '3px 12px' }}
+            title="Thoát chế độ tập trung (F11 hoặc ESC)"
           >
-            ✕ Thoát Deep Mode (F11 / ESC)
+            <IconClose size={13} />
+            <span>Thoát tập trung</span>
           </button>
         </div>
       )}
@@ -348,93 +398,132 @@ function AppShell() {
 
       <div className="main">
         {/* Top bar */}
-        <div className="topbar">
-          <button className="icon-btn mobile-menu-btn" onClick={() => setMobileSidebarOpen(true)} title="Menu">
-            ☰
+        <header className="topbar">
+          <button className="icon-btn mobile-menu-btn" onClick={() => setMobileSidebarOpen(true)} title="Mở danh sách kinh" aria-label="Mở danh sách kinh">
+            <IconMenu size={18} />
           </button>
-          <div className="topbar-breadcrumb">
-            {view === 'settings' ? 'CÀI ĐẶT' : activeSutta ? 'KINH ĐIỂN' : ''}
-          </div>
           <div className="topbar-title">
-            {view === 'settings' ? 'Cài đặt chung' : activeSutta?.title || ''}
+            {view === 'settings' ? 'Cài đặt chung' : activeSutta?.title || 'Sutta Annotator'}
           </div>
 
           {view === 'reader' && activeSutta && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="topbar-actions">
               {annotationCount > 0 && (
-                <span className="tag">{annotationCount} chú thích</span>
-              )}
-              {annotationCount > 0 && (
-                <button className="icon-btn mobile-right-menu-btn" onClick={() => setMobileRightSidebarOpen(true)} title="Xem chú thích">
-                  📝
+                <button
+                  className="topbar-anno-count"
+                  onClick={() => {
+                    if (window.innerWidth <= 768) {
+                      setMobileRightSidebarOpen(true);
+                    } else {
+                      setShowRightSidebar(!showRightSidebar);
+                    }
+                  }}
+                  title="Xem danh sách chú giải"
+                >
+                  {annotationCount} chú giải
                 </button>
               )}
+              <button
+                ref={exportBtnRef}
+                className={`topbar-action-btn${showExportMenu ? ' active' : ''}`}
+                onClick={toggleExportMenu}
+                title="Xuất file kèm chú thích"
+                id="toolbar-export-btn"
+              >
+                <IconDownload size={14} />
+                <span className="topbar-action-label">Xuất file</span>
+              </button>
+              <button
+                className="topbar-action-btn topbar-action-primary"
+                onClick={() => copyShareUrl(true)}
+                title="Sao chép liên kết chia sẻ"
+                id="toolbar-copy-share-url"
+              >
+                <IconLink size={14} />
+                <span className="topbar-action-label">Chia sẻ</span>
+              </button>
             </div>
           )}
-        </div>
+        </header>
 
-        {/* Toolbar (only for reader with a sutta) */}
+        {/* Reader Utility Bar */}
         {view === 'reader' && activeSutta && (
-          <div className="toolbar">
-            {/* Group: View modes */}
-            <div className="toolbar-group">
+          <div className="toolbar" role="toolbar" aria-label="Công cụ đọc kinh">
+            {/* View modes */}
+            <div className="toolbar-cluster">
               <button
                 className={`tbar-btn ${isDeepMode ? 'active' : ''}`}
                 onClick={() => setIsDeepMode(!isDeepMode)}
                 title="Chế độ đọc tập trung (F11)"
                 id="toolbar-deep-mode"
               >
-                🧘 Focus
+                <IconFocus size={14} />
+                <span>Tập trung</span>
               </button>
               <button
                 className={`tbar-btn ${showSummary ? 'active' : ''}`}
                 onClick={() => setShowSummary(!showSummary)}
-                title={showSummary ? 'Quay lại bản kinh gốc' : 'Xem bản giải thích / tóm tắt'}
+                title={showSummary ? 'Quay lại bản kinh gốc' : 'Xem bản giải thích hoặc tóm tắt'}
               >
-                📖 Giải thích
+                <IconBookOpen size={14} />
+                <span>Giải thích</span>
               </button>
               <button
                 className={`tbar-btn ${showRightSidebar ? 'active' : ''}`}
                 onClick={() => setShowRightSidebar(!showRightSidebar)}
-                title={showRightSidebar ? 'Ẩn panel chú giải' : 'Hiện panel chú giải'}
+                title={showRightSidebar ? 'Ẩn khung chú giải' : 'Hiện khung chú giải'}
                 id="toolbar-toggle-right-sidebar"
               >
-                📝 Chú giải
+                <IconNotes size={14} />
+                <span>Chú giải</span>
               </button>
             </div>
 
             <div className="toolbar-sep" />
 
-            {/* Group: Reading mode */}
-            <div className="toolbar-group">
+            {/* Reading mode segmented toggle */}
+            <div className="segmented-control" role="radiogroup" aria-label="Chế độ đọc">
               <button
-                className={`tbar-btn ${settings.readingMode !== 'paged' ? 'active' : ''}`}
+                className={`segmented-option ${settings.readingMode !== 'paged' ? 'active' : ''}`}
                 onClick={() => updateSetting('readingMode', 'scroll')}
-                title="Chế độ cuộn liên tục"
+                title="Cuộn dọc liên tục"
                 id="toolbar-mode-scroll"
               >
-                ≡ Cuộn
+                <IconScroll size={13} />
+                <span>Cuộn</span>
               </button>
               <button
-                className={`tbar-btn ${settings.readingMode === 'paged' ? 'active' : ''}`}
+                className={`segmented-option ${settings.readingMode === 'paged' ? 'active' : ''}`}
                 onClick={() => updateSetting('readingMode', 'paged')}
-                title="Chế độ lật trang"
+                title="Lật từng trang như đọc sách"
                 id="toolbar-mode-paged"
               >
-                ▣ Lật trang
+                <IconPaged size={13} />
+                <span>Lật trang</span>
               </button>
             </div>
 
             <div className="toolbar-sep" />
 
-            {/* Group: Auto scroll */}
-            <div className="toolbar-group">
+            {/* Markdown toggle + Auto scroll */}
+            <div className="toolbar-cluster">
+              <button
+                className={`tbar-btn ${settings.markdownEnabled !== false ? 'active' : ''}`}
+                onClick={() => updateSetting('markdownEnabled', settings.markdownEnabled === false)}
+                title={settings.markdownEnabled !== false ? 'Đang bật định dạng Markdown (nhấn để chuyển văn bản thuần)' : 'Đang xem văn bản thuần (nhấn để bật định dạng Markdown)'}
+                id="toolbar-toggle-markdown"
+              >
+                <IconMarkdown size={14} />
+                <span>MD</span>
+              </button>
+
               <button
                 className={`tbar-btn ${autoScroll ? 'active' : ''}`}
                 onClick={() => setAutoScroll(!autoScroll)}
                 title="Tự động cuộn trang"
               >
-                {autoScroll ? '⏸ Dừng' : '▶ Tự cuộn'}
+                {autoScroll ? <IconPause size={13} /> : <IconPlay size={13} />}
+                <span>{autoScroll ? 'Dừng' : 'Tự cuộn'}</span>
               </button>
               {autoScroll && (
                 <input
@@ -445,42 +534,53 @@ function AppShell() {
                   step="0.5"
                   value={autoScrollSpeed}
                   onChange={(e) => setAutoScrollSpeed(Math.max(0.1, Number(e.target.value)))}
-                  style={{ width: 48 }}
+                  style={{ width: 52 }}
                   title="Tốc độ cuộn"
+                  aria-label="Tốc độ cuộn"
                 />
               )}
             </div>
 
-            <div className="toolbar-sep" />
+            <div style={{ flex: 1 }} />
 
-            {/* Group: Appearance */}
-            <div className="toolbar-group">
-              {/* Theme toggle */}
-              <button
-                className={`tbar-btn tbar-icon ${settings.theme === 'light' || !settings.theme ? 'active' : ''}`}
-                onClick={() => updateSetting('theme', 'light')}
-                title="Sáng"
-              >☀️</button>
-              <button
-                className={`tbar-btn tbar-icon ${settings.theme === 'sepia' ? 'active' : ''}`}
-                onClick={() => updateSetting('theme', 'sepia')}
-                title="Sepia"
-              >🌅</button>
-              <button
-                className={`tbar-btn tbar-icon ${settings.theme === 'dark' ? 'active' : ''}`}
-                onClick={() => updateSetting('theme', 'dark')}
-                title="Tối"
-              >🌙</button>
+            {/* Appearance controls */}
+            <div className="toolbar-cluster">
+              <div className="segmented-control" role="radiogroup" aria-label="Chủ đề màu">
+                <button
+                  className={`segmented-option segmented-icon ${settings.theme === 'light' || !settings.theme ? 'active' : ''}`}
+                  onClick={() => updateSetting('theme', 'light')}
+                  title="Giao diện sáng"
+                  aria-label="Giao diện sáng"
+                >
+                  <IconSun size={14} />
+                </button>
+                <button
+                  className={`segmented-option segmented-icon ${settings.theme === 'sepia' ? 'active' : ''}`}
+                  onClick={() => updateSetting('theme', 'sepia')}
+                  title="Giao diện giấy ấm (Sepia)"
+                  aria-label="Giao diện giấy ấm"
+                >
+                  <IconSepia size={14} />
+                </button>
+                <button
+                  className={`segmented-option segmented-icon ${settings.theme === 'dark' ? 'active' : ''}`}
+                  onClick={() => updateSetting('theme', 'dark')}
+                  title="Giao diện tối"
+                  aria-label="Giao diện tối"
+                >
+                  <IconMoon size={14} />
+                </button>
+              </div>
 
               <div className="tbar-divider" />
 
-              {/* Font */}
               <select
                 className="tbar-select"
                 value={settings.fontFamily}
                 onChange={e => updateSetting('fontFamily', e.target.value)}
                 id="toolbar-font"
-                title="Font chữ"
+                title="Font chữ nội dung"
+                aria-label="Font chữ nội dung"
               >
                 <option value="Lora">Lora</option>
                 <option value="Times New Roman">Times</option>
@@ -489,27 +589,35 @@ function AppShell() {
 
               <div className="tbar-divider" />
 
-              {/* Font size */}
-              <button
-                className="tbar-btn tbar-icon"
-                onClick={() => updateSetting('fontSize', Math.max(12, settings.fontSize - 1))}
-                title="Giảm cỡ chữ"
-              >A−</button>
-              <span className="tbar-value" id="toolbar-fontsize">{settings.fontSize}</span>
-              <button
-                className="tbar-btn tbar-icon"
-                onClick={() => updateSetting('fontSize', Math.min(28, settings.fontSize + 1))}
-                title="Tăng cỡ chữ"
-              >A+</button>
+              <div className="tbar-size-control">
+                <button
+                  className="tbar-btn tbar-icon"
+                  onClick={() => updateSetting('fontSize', Math.max(12, settings.fontSize - 1))}
+                  title="Giảm cỡ chữ"
+                  aria-label="Giảm cỡ chữ"
+                >
+                  A−
+                </button>
+                <span className="tbar-value" id="toolbar-fontsize">{settings.fontSize}</span>
+                <button
+                  className="tbar-btn tbar-icon"
+                  onClick={() => updateSetting('fontSize', Math.min(28, settings.fontSize + 1))}
+                  title="Tăng cỡ chữ"
+                  aria-label="Tăng cỡ chữ"
+                >
+                  A+
+                </button>
+              </div>
 
               <div className="tbar-divider" />
 
-              {/* Annotation color */}
-              <div
+              <button
+                type="button"
                 className="tbar-color-swatch"
                 style={{ background: settings.annotationColor }}
                 onClick={() => document.getElementById('toolbar-color-input')?.click()}
-                title="Màu chú thích"
+                title="Màu chữ chú thích"
+                aria-label="Màu chữ chú thích"
               />
               <input
                 id="toolbar-color-input"
@@ -518,30 +626,6 @@ function AppShell() {
                 onChange={e => updateSetting('annotationColor', e.target.value)}
                 style={{ position: 'absolute', opacity: 0, width: 0, height: 0 }}
               />
-            </div>
-
-            {/* Spacer push actions to right */}
-            <div style={{ flex: 1 }} />
-
-            {/* Group: Actions */}
-            <div className="toolbar-group">
-              <button
-                ref={exportBtnRef}
-                className={`tbar-btn ${showExportMenu ? 'active' : ''}`}
-                onClick={toggleExportMenu}
-                title="Xuất file có kèm chú thích"
-                id="toolbar-export-btn"
-              >
-                ⬇ Xuất file
-              </button>
-              <button
-                className="tbar-btn tbar-btn-accent"
-                onClick={() => copyShareUrl(true)}
-                title="Sao chép URL chia sẻ"
-                id="toolbar-copy-share-url"
-              >
-                🔗 Chia sẻ
-              </button>
             </div>
           </div>
         )}
@@ -559,40 +643,22 @@ function AppShell() {
                 position: 'fixed',
                 top: exportMenuPos.top,
                 left: exportMenuPos.left,
-                background: 'var(--bg)',
-                border: '1.5px solid var(--border)',
-                borderRadius: 8,
-                boxShadow: '0 8px 24px rgba(0,0,0,0.16)',
                 zIndex: 9999,
-                display: 'flex',
-                flexDirection: 'column',
-                minWidth: 195,
-                padding: '6px',
-                animation: 'fadeIn 0.12s ease',
               }}
             >
-              <div style={{
-                padding: '4px 8px 6px',
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--text-muted)',
-                letterSpacing: '0.5px',
-                textTransform: 'uppercase',
-                borderBottom: '1px solid var(--border)',
-                marginBottom: '4px',
-              }}>
+              <div className="export-dropdown-header">
                 Xuất file kèm chú thích
               </div>
               <button className="tbar-menu-item" onClick={handleExportHtml} title="Xuất file HTML đầy đủ định dạng và chú giải">
-                <span style={{ fontSize: '15px' }}>📄</span>
+                <IconFileText size={14} />
                 <span>HTML (.html)</span>
               </button>
               <button className="tbar-menu-item" onClick={handleExportMd} title="Xuất file Markdown tương thích Obsidian, Notion">
-                <span style={{ fontSize: '15px' }}>📝</span>
+                <IconMarkdown size={14} />
                 <span>Markdown (.md)</span>
               </button>
-              <button className="tbar-menu-item" onClick={handleExportTxt} title="Xuất file văn bản thuần plain text">
-                <span style={{ fontSize: '15px' }}>📃</span>
+              <button className="tbar-menu-item" onClick={handleExportTxt} title="Xuất file văn bản thuần">
+                <IconNotes size={14} />
                 <span>Văn bản (.txt)</span>
               </button>
             </div>
@@ -607,13 +673,14 @@ function AppShell() {
           <SuttaReader sutta={activeSutta} />
         ) : (
           <div className="empty-state">
-            <div className="empty-state-icon">☸</div>
-            <div className="empty-state-title">Chào mừng đến Sutta Annotator</div>
-            <div className="empty-state-desc">
-              Chọn một bài kinh từ menu bên trái, hoặc thêm bài kinh mới để bắt đầu đọc và chú thích.
-            </div>
-            <button className="btn" onClick={() => setShowUpload(true)}>
-              + Thêm bài kinh đầu tiên
+            <div className="empty-state-icon"><IconDharma size={44} /></div>
+            <h1 className="empty-state-title">Sutta Annotator</h1>
+            <p className="empty-state-desc">
+              Chọn một bài kinh ở danh sách bên trái, hoặc thêm bài kinh mới để bắt đầu đọc và chú giải.
+            </p>
+            <button className="btn btn-primary" onClick={() => setShowUpload(true)}>
+              <IconPlus size={15} />
+              <span>Thêm bài kinh đầu tiên</span>
             </button>
           </div>
         )}
@@ -624,23 +691,25 @@ function AppShell() {
           <div
             className="resizer-right desktop-only"
             onMouseDown={startResizingRight}
-            style={{ width: 4, cursor: 'col-resize', background: 'var(--border)', zIndex: 10, flexShrink: 0 }}
           />
           {mobileRightSidebarOpen && <div className="sidebar-overlay right-sidebar-overlay" onClick={() => setMobileRightSidebarOpen(false)} />}
-          <div className={`sidebar right-sidebar${mobileRightSidebarOpen ? ' mobile-open' : ''}`} style={{ width: rightSidebarWidth, minWidth: rightSidebarWidth, borderRight: 'none', borderLeft: 'none' }}>
-            <div className="sidebar-header" style={{ justifyContent: 'space-between', alignItems: 'center', position: 'relative', padding: '12px 14px' }}>
-              <button className="icon-btn mobile-close-btn right-sidebar-close" onClick={() => setMobileRightSidebarOpen(false)} style={{ marginRight: 6 }}>✕</button>
-              <div className="sidebar-logo" style={{ fontSize: 13, letterSpacing: 1, whiteSpace: 'nowrap' }}>CHÚ GIẢI</div>
+          <aside className={`sidebar right-sidebar${mobileRightSidebarOpen ? ' mobile-open' : ''}`} style={{ width: rightSidebarWidth, minWidth: rightSidebarWidth }}>
+            <div className="sidebar-header right-sidebar-header">
+              <button className="icon-btn mobile-close-btn right-sidebar-close" onClick={() => setMobileRightSidebarOpen(false)} aria-label="Đóng khung chú giải">
+                <IconClose size={16} />
+              </button>
+              <div className="right-sidebar-title">Chú giải</div>
               <button
                 className="btn btn-sm btn-primary"
                 onClick={() => window.dispatchEvent(new CustomEvent('create-standalone-annotation'))}
-                title="Thêm chú giải trực tiếp (không cần bôi đen văn bản)"
-                style={{ padding: '3px 8px', fontSize: 11, marginLeft: 'auto' }}
+                title="Thêm chú giải tự do (không cần bôi đen văn bản)"
+                style={{ marginLeft: 'auto' }}
               >
-                + Thêm chú giải
+                <IconPlus size={13} />
+                <span>Thêm</span>
               </button>
             </div>
-            <div className="sidebar-list" style={{ padding: 12 }}>
+            <div className="sidebar-list right-sidebar-list">
               <RightSidebarAnnotations
                 annotations={activeSutta.annotations}
                 suttaId={activeSutta.id}
@@ -649,7 +718,7 @@ function AppShell() {
                 updateSutta={updateSutta}
               />
             </div>
-          </div>
+          </aside>
         </>
       )}
 
@@ -685,18 +754,7 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
           <div
             key={id}
             id={`sidebar-anno-${id}`}
-            style={{
-              marginBottom: 12,
-              padding: '12px 40px 12px 12px',
-              background: 'var(--bg)',
-              border: '1px solid var(--border)',
-              borderRadius: 4,
-              cursor: 'pointer',
-              transition: 'border-color 0.15s, box-shadow 0.15s',
-              position: 'relative'
-            }}
-            onMouseOver={(e) => e.currentTarget.style.borderColor = 'var(--text)'}
-            onMouseOut={(e) => e.currentTarget.style.borderColor = 'var(--border)'}
+            className="anno-card"
             onClick={() => {
               if (isStandalone) {
                 window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone: true } }));
@@ -714,35 +772,26 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
               }
             }}
           >
-            {isStandalone ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                <span style={{ fontSize: 11, padding: '1px 6px', background: 'rgba(192, 57, 43, 0.12)', color: 'var(--annotation-color)', borderRadius: 3, fontWeight: 600 }}>
-                  📌 {anno.word ? anno.word : 'Chú giải chung'}
-                </span>
-              </div>
-            ) : (
-              anno.word && (
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--annotation-color)', marginBottom: 4 }}>
-                  {anno.word}
-                </div>
-              )
-            )}
-            <div style={{ fontSize: 13, color: 'var(--text)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>
+            <div className="anno-card-word">
+              {isStandalone ? (anno.word || 'Chú giải chung') : anno.word}
+            </div>
+            <div className="anno-card-note">
               {anno.note}
             </div>
-            <div style={{ position: 'absolute', top: 8, right: 8, display: 'flex', gap: 4 }}>
+            <div className="anno-card-actions">
               <button
                 className="icon-btn"
                 onClick={(e) => {
                   e.stopPropagation();
                   window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone } }));
                 }}
-                title="Sửa"
+                title="Sửa chú giải"
+                aria-label="Sửa chú giải"
               >
-                ✎
+                <IconEdit size={13} />
               </button>
               <button
-                className="icon-btn"
+                className="icon-btn anno-delete-btn"
                 onClick={(e) => {
                   e.stopPropagation();
                   if (window.confirm('Xóa chú giải này?')) {
@@ -761,10 +810,10 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
                     }
                   }
                 }}
-                title="Xóa"
-                style={{ color: '#c0392b' }}
+                title="Xóa chú giải"
+                aria-label="Xóa chú giải"
               >
-                ✕
+                <IconTrash size={13} />
               </button>
             </div>
           </div>

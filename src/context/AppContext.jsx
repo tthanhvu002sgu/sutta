@@ -5,17 +5,18 @@ import { initialSuttas } from '../data/initialData';
 const AppContext = createContext(null);
 
 const DEFAULT_SETTINGS = {
-  annotationColor: '#c0392b',
+  annotationColor: '#b53324',
   fontFamily: 'Lora',
   fontSize: 17,
   annotationDisplay: 'popup',
   githubToken: '',
   gistId: '',
   theme: 'light',
-  lineHeight: 1.5,
+  lineHeight: 1.6,
   letterSpacing: 0.01,
   paddingX: 15,
   readingMode: 'scroll',
+  markdownEnabled: true,
 };
 
 // Helper: Parse URL parameters and hash
@@ -87,6 +88,13 @@ function parseUrlState(availableSuttas) {
   const color = params.get('color');
   if (color && /^#[0-9a-fA-F]{3,8}$/.test(color)) {
     result.settingsOverride.annotationColor = color;
+  }
+
+  const md = params.get('md');
+  if (md === '0' || md === 'false') {
+    result.settingsOverride.markdownEnabled = false;
+  } else if (md === '1' || md === 'true') {
+    result.settingsOverride.markdownEnabled = true;
   }
 
   return result;
@@ -340,7 +348,7 @@ export function AppProvider({ children }) {
     const shareUrl = url.href;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl).then(() => {
-        showToast('📋 Đã sao chép URL bài kinh & cài đặt vào bộ nhớ tạm!');
+        showToast('Đã sao chép liên kết bài kinh và cài đặt.');
       }).catch(() => {
         prompt('Sao chép liên kết dưới đây:', shareUrl);
       });

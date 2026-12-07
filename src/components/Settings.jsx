@@ -1,5 +1,15 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import {
+  IconLink,
+  IconScroll,
+  IconPaged,
+  IconSun,
+  IconMoon,
+  IconSepia,
+  IconUpload,
+  IconDownload,
+} from './Icons';
 
 const FONTS = ['Lora', 'Times New Roman', 'Google Sans'];
 
@@ -74,18 +84,19 @@ export default function Settings() {
   return (
     <div className="settings-panel">
       <div className="settings-inner">
-        <h1 className="sutta-title" style={{ fontSize: '1.5em', marginBottom: 28 }}>⚙ Cài đặt</h1>
+        <h1 className="sutta-title" style={{ marginBottom: 28 }}>Cài đặt</h1>
 
         {/* Share URL */}
         <div className="settings-section">
-          <div className="settings-section-title">Chia sẻ Liên kết & Cài đặt</div>
+          <h2 className="settings-section-title">Chia sẻ liên kết</h2>
           <div className="settings-row">
             <div className="settings-row-info">
-              <div className="settings-row-label">Sao chép URL Cài đặt & Bài kinh</div>
-              <div className="settings-row-desc">Tạo đường dẫn URL trực tiếp chứa toàn bộ tùy chỉnh giao diện (cỡ chữ, font, theme, chế độ đọc) để gửi cho người khác</div>
+              <div className="settings-row-label">Sao chép URL bài kinh và cài đặt</div>
+              <div className="settings-row-desc">Tạo đường dẫn chứa toàn bộ tùy chỉnh giao diện (cỡ chữ, font, theme, chế độ đọc) để gửi cho người khác</div>
             </div>
             <button className="btn btn-primary btn-sm" onClick={() => copyShareUrl(true)} style={{ whiteSpace: 'nowrap' }}>
-              🔗 Sao chép URL Cài đặt
+              <IconLink size={14} />
+              <span>Sao chép liên kết</span>
             </button>
           </div>
         </div>
@@ -143,25 +154,48 @@ export default function Settings() {
 
           <div className="settings-row">
             <div className="settings-row-info">
-              <div className="settings-row-label">Chế độ lật trang</div>
-              <div className="settings-row-desc">Chọn cuộn dọc liên tục hoặc lật từng trang như đọc sách</div>
+              <div className="settings-row-label">Định dạng Markdown trên trang chính</div>
+              <div className="settings-row-desc">Tự động hiển thị in đậm, in nghiêng, trích dẫn, danh sách, bảng và đường kẻ ngang; vẫn giữ nguyên văn bản thuần không có Markdown</div>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div className="segmented-control">
               <button
-                className={`btn btn-sm ${settings.readingMode !== 'paged' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => updateSetting('readingMode', 'scroll')}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                id="setting-mode-scroll"
+                className={`segmented-option ${settings.markdownEnabled !== false ? 'active' : ''}`}
+                onClick={() => updateSetting('markdownEnabled', true)}
+                id="setting-md-on"
               >
-                📜 Cuộn
+                Bật
               </button>
               <button
-                className={`btn btn-sm ${settings.readingMode === 'paged' ? 'btn-primary' : 'btn-ghost'}`}
+                className={`segmented-option ${settings.markdownEnabled === false ? 'active' : ''}`}
+                onClick={() => updateSetting('markdownEnabled', false)}
+                id="setting-md-off"
+              >
+                Tắt
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <div className="settings-row-label">Chế độ đọc</div>
+              <div className="settings-row-desc">Chọn cuộn dọc liên tục hoặc lật từng trang như đọc sách</div>
+            </div>
+            <div className="segmented-control">
+              <button
+                className={`segmented-option ${settings.readingMode !== 'paged' ? 'active' : ''}`}
+                onClick={() => updateSetting('readingMode', 'scroll')}
+                id="setting-mode-scroll"
+              >
+                <IconScroll size={13} />
+                <span>Cuộn</span>
+              </button>
+              <button
+                className={`segmented-option ${settings.readingMode === 'paged' ? 'active' : ''}`}
                 onClick={() => updateSetting('readingMode', 'paged')}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                 id="setting-mode-paged"
               >
-                📖 Lật trang
+                <IconPaged size={13} />
+                <span>Lật trang</span>
               </button>
             </div>
           </div>
@@ -171,27 +205,27 @@ export default function Settings() {
               <div className="settings-row-label">Chủ đề giao diện</div>
               <div className="settings-row-desc">Chọn màu nền và chữ tối ưu giảm mỏi mắt</div>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div className="segmented-control">
               <button
-                className={`btn btn-sm ${settings.theme === 'light' || !settings.theme ? 'btn-primary' : 'btn-ghost'}`}
+                className={`segmented-option ${settings.theme === 'light' || !settings.theme ? 'active' : ''}`}
                 onClick={() => updateSetting('theme', 'light')}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
               >
-                ☀️ Sáng
+                <IconSun size={13} />
+                <span>Sáng</span>
               </button>
               <button
-                className={`btn btn-sm ${settings.theme === 'dark' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => updateSetting('theme', 'dark')}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-              >
-                🌙 Tối
-              </button>
-              <button
-                className={`btn btn-sm ${settings.theme === 'sepia' ? 'btn-primary' : 'btn-ghost'}`}
+                className={`segmented-option ${settings.theme === 'sepia' ? 'active' : ''}`}
                 onClick={() => updateSetting('theme', 'sepia')}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
               >
-                📖 Sepia
+                <IconSepia size={13} />
+                <span>Sepia</span>
+              </button>
+              <button
+                className={`segmented-option ${settings.theme === 'dark' ? 'active' : ''}`}
+                onClick={() => updateSetting('theme', 'dark')}
+              >
+                <IconMoon size={13} />
+                <span>Tối</span>
               </button>
             </div>
           </div>
@@ -379,25 +413,29 @@ export default function Settings() {
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-sm" onClick={handleSyncToGist}>
-                ⬆ Lưu lên Gist
+                <IconUpload size={13} />
+                <span>Lưu lên Gist</span>
               </button>
               <button className="btn btn-sm btn-danger" onClick={handleSyncFromGist}>
-                ⬇ Tải từ Gist
+                <IconDownload size={13} />
+                <span>Tải từ Gist</span>
               </button>
             </div>
           </div>
 
           <div className="settings-row">
             <div className="settings-row-info">
-              <div className="settings-row-label">Sao lưu & Khôi phục (Local)</div>
+              <div className="settings-row-label">Sao lưu và khôi phục cục bộ</div>
               <div className="settings-row-desc">Tải dữ liệu về máy hoặc khôi phục từ file có sẵn</div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-sm" onClick={handleExportData}>
-                ⬇ Sao lưu file
+                <IconDownload size={13} />
+                <span>Sao lưu file</span>
               </button>
               <button className="btn btn-sm btn-danger" onClick={handleImportData}>
-                ⬆ Khôi phục từ file
+                <IconUpload size={13} />
+                <span>Khôi phục file</span>
               </button>
             </div>
           </div>
@@ -410,13 +448,14 @@ export default function Settings() {
             className="btn btn-danger btn-sm"
             onClick={() => {
               if (window.confirm('Đặt lại tất cả cài đặt về mặc định?')) {
-                updateSetting('annotationColor', '#c0392b');
+                updateSetting('annotationColor', '#b53324');
                 updateSetting('fontFamily', 'Lora');
                 updateSetting('fontSize', 17);
                 updateSetting('theme', 'light');
-                updateSetting('lineHeight', 1.5);
+                updateSetting('lineHeight', 1.6);
                 updateSetting('letterSpacing', 0.01);
                 updateSetting('paddingX', 15);
+                updateSetting('markdownEnabled', true);
               }
             }}
           >

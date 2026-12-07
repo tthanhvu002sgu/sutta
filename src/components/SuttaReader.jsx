@@ -6,7 +6,18 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { get as getStore, set as setStore, del as delStore } from 'idb-keyval';
 import { useApp } from '../context/AppContext';
+import { renderMarkdownInHtml } from '../utils/markdownHtml';
 import PodcastPlayer from './PodcastPlayer';
+import {
+  IconHeadphones,
+  IconUpload,
+  IconLink,
+  IconClose,
+  IconEdit,
+  IconTrash,
+  IconChevronLeft,
+  IconChevronRight,
+} from './Icons';
 
 function migrateText(text, annotations, blockId) {
   if (!text) return '';
@@ -82,35 +93,44 @@ function AnnotationPopup({ annotationId, initialWord, isStandalone, suttaId, onC
   return (
     <div className="modal-overlay">
       <div className="modal" style={{ width: 440 }}>
-        <div className="modal-title" style={{ fontSize: 16, marginBottom: 16, paddingBottom: 8 }}>
-          {standaloneMode ? '📌 Chú giải tự do (Khung chú giải)' : '📝 Chú thích từ/ngữ'}
+        <div className="modal-header">
+          <h2 className="modal-title" style={{ fontSize: 16 }}>
+            {standaloneMode ? 'Chú giải tự do' : 'Chú thích từ ngữ'}
+          </h2>
+          <button
+            className="icon-btn"
+            onClick={() => { if (!existing && !standaloneMode && onRemoveMark) onRemoveMark(annotationId); onClose(); }}
+            aria-label="Đóng"
+          >
+            <IconClose size={15} />
+          </button>
         </div>
 
         {standaloneMode && (
           <div className="form-group" style={{ marginBottom: 12 }}>
-            <label className="form-label" style={{ fontSize: 11 }}>Tiêu đề / Từ khóa (Tùy chọn)</label>
+            <label className="form-label">Tiêu đề hoặc từ khóa (tùy chọn)</label>
             <input
               className="form-input"
               value={word}
               onChange={e => setWord(e.target.value)}
               placeholder="Ví dụ: Ý nghĩa đoạn kinh, Khái niệm Nghiệp..."
-              style={{ fontSize: 13, padding: '7px 10px' }}
+              style={{ fontSize: 13, padding: '8px 10px' }}
             />
           </div>
         )}
 
         <div className="form-group">
-          <label className="form-label" style={{ fontSize: 11 }}>Nội dung chú giải *</label>
+          <label className="form-label">Nội dung chú giải</label>
           <textarea
             ref={ref}
             className="form-textarea"
             value={note}
             onChange={e => setNote(e.target.value)}
             placeholder="Nhập nội dung giải thích, chú giải..."
-            style={{ minHeight: 110, fontSize: 13 }}
+            style={{ minHeight: 110, fontSize: 14 }}
             onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) handleSave(); }}
           />
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Ctrl+Enter để lưu</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>Nhấn Ctrl + Enter để lưu nhanh</div>
         </div>
         <div className="modal-actions">
           {existing && (
@@ -151,8 +171,14 @@ function AnnotationTooltip({ annotation, x, y, pinned, onClose, onEdit, annotati
       <div>{annotation.note}</div>
       {pinned && (
         <div className="annotation-tooltip-actions">
-          <button className="tooltip-btn" onClick={onEdit}>✎ Sửa</button>
-          <button className="tooltip-btn danger" onClick={() => { removeAnnotation(suttaId, annotationId); if(onRemoveMark) onRemoveMark(annotationId); onClose(); }}>✕ Xóa</button>
+          <button className="tooltip-btn" onClick={onEdit}>
+            <IconEdit size={12} />
+            <span>Sửa</span>
+          </button>
+          <button className="tooltip-btn danger" onClick={() => { removeAnnotation(suttaId, annotationId); if(onRemoveMark) onRemoveMark(annotationId); onClose(); }}>
+            <IconTrash size={12} />
+            <span>Xóa</span>
+          </button>
           <button className="tooltip-btn" onClick={onClose}>Đóng</button>
         </div>
       )}
@@ -318,22 +344,35 @@ function FindReplaceBar({
   );
 }
 
-function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateSuttaContent, isMobile, onOpenFindReplace, isPagedMode }) {
+function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateSuttaContent, isMobile, onOpenFindReplace, isPagedMode, markdownEnabled }) {
   const ref = useRef();
+  const lastRenderKeyRef = useRef(null);
+  const lastRenderedHtmlRef = useRef('');
   const [resizingMark, setResizingMark] = useState(null);
 
   useEffect(() => {
-    if (ref.current && ref.current.dataset.suttaId !== sutta.id) {
+    if (!ref.current) return;
+    const renderKey = `${sutta.id}::${markdownEnabled ? 'md' : 'raw'}`;
+    if (lastRenderKeyRef.current !== renderKey) {
+      lastRenderKeyRef.current = renderKey;
       ref.current.dataset.suttaId = sutta.id;
-      ref.current.innerHTML = migrateSuttaToHtml(sutta);
+      const rawHtml = migrateSuttaToHtml(sutta);
+      const displayHtml = markdownEnabled ? renderMarkdownInHtml(rawHtml) : rawHtml;
+      ref.current.innerHTML = displayHtml;
+      lastRenderedHtmlRef.current = ref.current.innerHTML;
     }
-  }, [sutta]);
+  }, [sutta, markdownEnabled]);
 
   const handleBlur = () => {
     if (!ref.current) return;
-    const newHtml = ref.current.innerHTML;
-    if (newHtml !== (sutta.htmlContent || '')) {
-      updateSuttaContent(newHtml);
+    const currentHtml = ref.current.innerHTML;
+    if (currentHtml !== lastRenderedHtmlRef.current) {
+      const nextHtml = markdownEnabled ? renderMarkdownInHtml(currentHtml) : currentHtml;
+      if (nextHtml !== currentHtml) {
+        ref.current.innerHTML = nextHtml;
+      }
+      lastRenderedHtmlRef.current = ref.current.innerHTML;
+      updateSuttaContent(ref.current.innerHTML);
     }
   };
 
@@ -361,6 +400,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
 
     const sel = window.getSelection();
     sel.removeAllRanges();
+    lastRenderedHtmlRef.current = ref.current.innerHTML;
     updateSuttaContent(ref.current.innerHTML);
 
     onShowPopup({
@@ -481,6 +521,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
     
     sel.removeAllRanges();
     setResizingMark(null);
+    lastRenderedHtmlRef.current = ref.current.innerHTML;
     updateSuttaContent(ref.current.innerHTML);
   };
 
@@ -925,7 +966,7 @@ export default function SuttaReader({ sutta }) {
       cancelAnimationFrame(rafId);
       clearTimeout(timer);
     };
-  }, [isPagedMode, calculatePagination, getActiveColumnContainer, sutta.id, sutta.htmlContent, sutta.summaryContent, settings.fontSize, settings.fontFamily, settings.lineHeight, settings.paddingX, showSummary, isEditingSummary]);
+  }, [isPagedMode, calculatePagination, getActiveColumnContainer, sutta.id, sutta.htmlContent, sutta.summaryContent, settings.fontSize, settings.fontFamily, settings.lineHeight, settings.paddingX, settings.markdownEnabled, showSummary, isEditingSummary]);
 
 
   // Wheel events in Paged mode (ref-based to avoid recreation on every page)
@@ -1197,28 +1238,17 @@ export default function SuttaReader({ sutta }) {
       <h1 className="sutta-title" contentEditable={!isMobile} suppressContentEditableWarning onBlur={e => updateSutta(sutta.id, {title: e.target.innerText})}>{sutta.title}</h1>
       {sutta.subtitle && <div className="sutta-subtitle" contentEditable={!isMobile} suppressContentEditableWarning onBlur={e => updateSutta(sutta.id, {subtitle: e.target.innerText})}>{sutta.subtitle}</div>}
 
-      <div 
-        className="sutta-metadata" 
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 16,
-          fontSize: '13px',
-          color: 'var(--text-muted)',
-          marginBottom: '16px',
-          marginTop: sutta.subtitle ? '-16px' : '0px',
-          borderBottom: '1px dashed var(--border)',
-          paddingBottom: '12px',
-          flexWrap: 'wrap',
-        }}
-        id="sutta-metadata-bar"
-      >
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          ⏱️ <strong>Thời gian đọc:</strong> ~{readingTime.minutes} phút
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          📝 <strong>Độ dài:</strong> {readingTime.words.toLocaleString()} từ
-        </span>
+      <div className="sutta-metadata" id="sutta-metadata-bar">
+        <span className="sutta-meta-stat">~{readingTime.minutes} phút đọc</span>
+        <span className="sutta-meta-dot" aria-hidden="true">·</span>
+        <span className="sutta-meta-stat">{readingTime.words.toLocaleString()} từ</span>
+        {sutta.scrollPosition > 10 && (
+          <>
+            <span className="sutta-meta-dot" aria-hidden="true">·</span>
+            <span className="sutta-meta-resume">Đang đọc tiếp</span>
+          </>
+        )}
+
         <input
           type="file"
           ref={audioFileInputRef}
@@ -1227,105 +1257,70 @@ export default function SuttaReader({ sutta }) {
           onChange={handleUploadAudioFile}
         />
 
-        {hasCachedAudio ? (
-          <>
+        <div className="sutta-meta-audio">
+          {hasCachedAudio ? (
+            <>
+              <button
+                className="meta-audio-btn active"
+                onClick={() => handleStartPodcast(false)}
+                title="Phát file audio đã lưu"
+              >
+                <IconHeadphones size={14} />
+                <span>Nghe audio</span>
+              </button>
+              <button
+                className="meta-audio-btn"
+                onClick={() => audioFileInputRef.current?.click()}
+                title="Đổi file audio mới"
+              >
+                <IconUpload size={13} />
+                <span>Đổi file</span>
+              </button>
+            </>
+          ) : (
             <button
-              className="btn btn-sm btn-ghost"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '4px 10px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                cursor: 'pointer',
-                border: '1.5px solid var(--annotation-color)',
-                color: 'var(--annotation-color)',
-              }}
-              onClick={() => handleStartPodcast(false)}
-              title="Phát file Audio đã lưu"
-            >
-              ▶ Nghe Podcast (Đã lưu)
-            </button>
-            <button
-              className="btn btn-sm btn-ghost"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '4px 10px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                cursor: 'pointer',
-              }}
+              className="meta-audio-btn"
               onClick={() => audioFileInputRef.current?.click()}
-              title="Tải lên file Audio MP3/WAV mới thay thế bản lưu hiện tại"
+              title="Tải file audio từ máy tính (MP3, WAV, M4A...)"
             >
-              📤 Đổi file Audio
+              <IconHeadphones size={14} />
+              <span>Tải audio lên</span>
             </button>
-          </>
-        ) : (
-          <button
-            className="btn btn-sm btn-primary"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '4px 10px',
-              fontSize: '12px',
-              fontWeight: 600,
-              borderRadius: '6px',
-              cursor: 'pointer',
-            }}
-            onClick={() => audioFileInputRef.current?.click()}
-            title="Tải file audio từ máy tính của bạn (MP3, WAV, M4A...)"
-          >
-            📤 Tải file Audio lên
-          </button>
-        )}
-        {sutta.scrollPosition > 10 && (
-          <>
-            <span style={{ color: 'var(--border)' }}>|</span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--annotation-color)', fontWeight: 500 }}>
-              🔖 <strong>Đang đọc dở</strong> (Khôi phục tự động)
-            </span>
-          </>
-        )}
+          )}
+        </div>
       </div>
 
       {showSummary && (
-        <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)' }}>Bản giải thích (Tóm tắt)</span>
-            <div style={{ display: 'flex', background: 'var(--bg)', borderRadius: 4, padding: 2, border: '1px solid var(--border)' }}>
+        <div className="summary-toolbar">
+          <div className="summary-toolbar-left">
+            <span className="summary-toolbar-title">Bản giải thích</span>
+            <div className="segmented-control">
               <button
-                className={`btn btn-sm ${!isEditingSummary ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ border: 'none', borderRadius: 3 }}
+                className={`segmented-option ${!isEditingSummary ? 'active' : ''}`}
                 onClick={() => setIsEditingSummary(false)}
               >
                 Xem
               </button>
               <button
-                className={`btn btn-sm ${isEditingSummary ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ border: 'none', borderRadius: 3 }}
+                className={`segmented-option ${isEditingSummary ? 'active' : ''}`}
                 onClick={() => setIsEditingSummary(true)}
               >
                 Sửa
               </button>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="summary-toolbar-right">
             <button
               className="btn btn-sm btn-ghost"
               onClick={() => copyShareUrl(true)}
-              title="Sao chép URL trực tiếp tới bản giải thích này"
-              style={{ fontSize: 12, gap: 4 }}
+              title="Sao chép liên kết tới bản giải thích"
             >
-              🔗 Chia sẻ bản giải thích
+              <IconLink size={13} />
+              <span>Chia sẻ</span>
             </button>
-            <button className="btn btn-sm" onClick={() => setShowSummary(false)}>Đóng (ESC)</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => setShowSummary(false)}>
+              Đóng
+            </button>
           </div>
         </div>
       )}
@@ -1361,6 +1356,7 @@ export default function SuttaReader({ sutta }) {
         sutta={sutta}
         isMobile={isMobile}
         isPagedMode={isPagedMode}
+        markdownEnabled={settings.markdownEnabled !== false}
         annotationMode={annotationMode}
         onShowPopup={setPopup}
         onOpenFindReplace={handleOpenFindReplace}
@@ -1457,7 +1453,8 @@ export default function SuttaReader({ sutta }) {
               onClick={() => goToPage(currentPage - 1)}
               disabled={currentPage <= 1}
             >
-              ◄ Trang trước
+              <IconChevronLeft size={14} />
+              <span>Trang trước</span>
             </button>
 
             <div className="paged-nav-info">
@@ -1483,13 +1480,13 @@ export default function SuttaReader({ sutta }) {
               )}
             </div>
 
-
             <button 
               className="btn btn-sm btn-ghost paged-nav-btn" 
               onClick={() => goToPage(currentPage + 1)}
               disabled={currentPage >= totalPages}
             >
-              Trang sau ►
+              <span>Trang sau</span>
+              <IconChevronRight size={14} />
             </button>
           </div>
 

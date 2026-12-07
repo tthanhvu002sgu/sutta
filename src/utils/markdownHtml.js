@@ -1,0 +1,468 @@
+// Markdown <-> HTML utilities that support both Markdown and plain-text suttas
+// while preserving inline <mark data-annotation-id="..." class="annotated"> tags.
+
+export function escapeHtml(str) {
+  if (!str) return '';
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function isSafeUrl(url) {
+  const trimmed = (url || '').trim().toLowerCase();
+  return (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('mailto:') ||
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('/')
+  );
+}
+
+/**
+ * Format inline Markdown syntax inside an HTML fragment while preserving
+ * existing HTML tags (such as <mark class="annotated">, <em>, <strong>, <code>).
+ */
+export function formatInlineMarkdownInHtml(html) {
+  if (!html) return '';
+
+  // Fast exit when there are no inline markdown trigger characters
+  if (!/[*_~`[\]\\]/.test(html)) {
+    return html;
+  }
+
+  const protectedChunks = [];
+  const stash = (chunk) => {
+    const idx = protectedChunks.length;
+    protectedChunks.push(chunk);
+    return `\uE000${idx}\uE001`;
+  };
+
+  // 1. Protect existing <code>...</code> and <a ...>...</a> blocks so we never double-parse them
+  let work = html.replace(/<(code|pre|a)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => stash(m));
+
+  // 2. Protect remaining HTML tags (opening/closing/self-closing, e.g. <mark ...>, </mark>)
+  work = work.replace(/<[^>]+>/g, (m) => stash(m));
+
+  // 3. Protect escaped markdown punctuation (\*, \_, \`, \~, \[, \], \\)
+  work = work.replace(/\\([*_~`[\]\\>#-])/g, (_, ch) => stash(ch));
+
+  // 4. Inline code: `code`
+  work = work.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+
+  // 5. Links: [label](url)
+  work = work.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, label, url) => {
+    if (!isSafeUrl(url)) return full;
+    return stash(
+      `<a href="${url.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">${label}</a>`
+    );
+  });
+
+  // 6. Bold + Italic: ***text***
+  work = work.replace(/\*\*\*(?!\s)([\s\S]+?)(?<!\s)\*\*\*/g, '<strong><em>$1</em></strong>');
+
+  // 7. Bold: **text** (supports nested *italic* inside)
+  work = work.replace(/\*\*(?!\s)([\s\S]+?)(?<!\s)\*\*/g, '<strong>$1</strong>');
+
+  // 8. Bold with underscores: __text__ (word-boundary guarded)
+  work = work.replace(/(^|[^\p{L}\p{N}_])__(?!\s)([\s\S]+?)(?<!\s)__(?=[^\p{L}\p{N}_]|$)/gu, '$1<strong>$2</strong>');
+
+  // 9. Italic: *text* (does not match lone asterisks or spaces around *)
+  work = work.replace(/(?<!\*)\*(?!\s|\*)([^*\n]+?)(?<!\s)\*(?!\*)/g, '<em>$1</em>');
+
+  // 10. Italic with underscores: _text_ (word-boundary guarded so snake_case stays plain)
+  work = work.replace(/(^|[^\p{L}\p{N}_])_(?!\s|_)([^_\n]+?)(?<!\s)_(?=[^\p{L}\p{N}_]|$)/gu, '$1<em>$2</em>');
+
+  // 11. Strikethrough: ~~text~~
+  work = work.replace(/~~(?!\s)([\s\S]+?)(?<!\s)~~/g, '<del>$1</del>');
+
+  // Restore protected chunks (run twice in case a link/code contained stashed tags)
+  for (let pass = 0; pass < 3; pass++) {
+    if (!work.includes('\uE000')) break;
+    work = work.replace(/\uE000(\d+)\uE001/g, (_, i) => protectedChunks[Number(i)]);
+  }
+
+  return work;
+}
+
+function isHorizontalRule(text) {
+  return /^(?:[-*_]\s*){3,}$/.test(text.trim());
+}
+
+function isTableRow(text) {
+  const t = text.trim();
+  return t.includes('|') && /^\|?.+\|.+\|?$/.test(t);
+}
+
+function isTableSeparator(text) {
+  const t = text.trim();
+  return /^\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(t);
+}
+
+function splitTableCells(rowHtml) {
+  let trimmed = rowHtml.trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+  return trimmed.split('|').map((cell) => formatInlineMarkdownInHtml(cell.trim()));
+}
+
+function buildTableHtml(headerHtml, bodyRowsHtml) {
+  const headers = splitTableCells(headerHtml);
+  const thead = `<thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead>`;
+  const tbody = bodyRowsHtml.length
+    ? `<tbody>${bodyRowsHtml
+        .map((r) => `<tr>${splitTableCells(r).map((c) => `<td>${c}</td>`).join('')}</tr>`)
+        .join('')}</tbody>`
+    : '';
+  return `<div class="sutta-table-wrap"><table class="sutta-table">${thead}${tbody}</table></div>`;
+}
+
+function stripLeadingMarkerHtml(innerHtml, pattern) {
+  return innerHtml.replace(pattern, '');
+}
+
+/**
+ * Convert raw plain text or Markdown text (e.g. from UploadModal) to semantic HTML.
+ * - When enableMarkdown is true: parses Markdown blocks & inline syntax, while keeping
+ *   single-newline plain paragraphs separate so non-MD .txt suttas work identically.
+ * - When enableMarkdown is false: only treats # lines as headings, everything else as plain <p>.
+ */
+export function textToHtml(text, { enableMarkdown = true } = {}) {
+  if (!text || !text.trim()) {
+    return '<p class="sutta-paragraph"><br/></p>';
+  }
+
+  const rawLines = text.replace(/\r\n?/g, '\n').split('\n');
+
+  if (!enableMarkdown) {
+    const out = [];
+    for (const line of rawLines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      if (trimmed.startsWith('#')) {
+        out.push(`<h2>${escapeHtml(trimmed.replace(/^#+\s*/, ''))}</h2>`);
+      } else {
+        out.push(`<p class="sutta-paragraph">${escapeHtml(trimmed)}</p>`);
+      }
+    }
+    return out.join('') || '<p class="sutta-paragraph"><br/></p>';
+  }
+
+  // Convert each raw line into a temporary <p> or pass through the unified block parser
+  const out = [];
+  let i = 0;
+
+  while (i < rawLines.length) {
+    const line = rawLines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    // Fenced code block ```
+    if (trimmed.startsWith('```')) {
+      const codeLines = [];
+      i++;
+      while (i < rawLines.length && !rawLines[i].trim().startsWith('```')) {
+        codeLines.push(rawLines[i]);
+        i++;
+      }
+      if (i < rawLines.length) i++; // skip closing ```
+      out.push(`<pre class="sutta-pre"><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    // Horizontal rule
+    if (isHorizontalRule(trimmed)) {
+      out.push('<hr class="sutta-hr" />');
+      i++;
+      continue;
+    }
+
+    // Headings # .. ######
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+    if (headingMatch) {
+      const level = Math.min(4, Math.max(1, headingMatch[1].length));
+      // Use h2 for top-level # inside body since page already has h1.sutta-title
+      const tag = level === 1 ? 'h2' : `h${level}`;
+      out.push(`<${tag}>${formatInlineMarkdownInHtml(escapeHtml(headingMatch[2].trim()))}</${tag}>`);
+      i++;
+      continue;
+    }
+
+    // GFM Table
+    if (
+      isTableRow(trimmed) &&
+      i + 1 < rawLines.length &&
+      isTableSeparator(rawLines[i + 1])
+    ) {
+      const headerHtml = escapeHtml(trimmed);
+      i += 2;
+      const bodyRows = [];
+      while (i < rawLines.length && rawLines[i].trim() && isTableRow(rawLines[i])) {
+        bodyRows.push(escapeHtml(rawLines[i].trim()));
+        i++;
+      }
+      out.push(buildTableHtml(headerHtml, bodyRows));
+      continue;
+    }
+
+    // Blockquote >
+    if (/^>\s?/.test(trimmed)) {
+      const quoteParas = [];
+      while (i < rawLines.length && /^>\s?/.test(rawLines[i].trim())) {
+        const content = rawLines[i].trim().replace(/^>\s?/, '');
+        if (content) {
+          quoteParas.push(`<p>${formatInlineMarkdownInHtml(escapeHtml(content))}</p>`);
+        }
+        i++;
+      }
+      if (quoteParas.length > 0) {
+        out.push(`<blockquote class="sutta-blockquote">${quoteParas.join('')}</blockquote>`);
+      }
+      continue;
+    }
+
+    // Unordered list (- , * , + )
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items = [];
+      while (i < rawLines.length && /^[-*+]\s+/.test(rawLines[i].trim())) {
+        const content = rawLines[i].trim().replace(/^[-*+]\s+/, '');
+        items.push(`<li>${formatInlineMarkdownInHtml(escapeHtml(content))}</li>`);
+        i++;
+      }
+      out.push(`<ul class="sutta-list">${items.join('')}</ul>`);
+      continue;
+    }
+
+    // Ordered list (1. , 2. )
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items = [];
+      while (i < rawLines.length && /^\d+\.\s+/.test(rawLines[i].trim())) {
+        const content = rawLines[i].trim().replace(/^\d+\.\s+/, '');
+        items.push(`<li>${formatInlineMarkdownInHtml(escapeHtml(content))}</li>`);
+        i++;
+      }
+      out.push(`<ol class="sutta-list">${items.join('')}</ol>`);
+      continue;
+    }
+
+    // Standard paragraph (works for both Markdown and plain text)
+    out.push(`<p class="sutta-paragraph">${formatInlineMarkdownInHtml(escapeHtml(trimmed))}</p>`);
+    i++;
+  }
+
+  return out.join('') || '<p class="sutta-paragraph"><br/></p>';
+}
+
+/**
+ * Transform an existing HTML string (such as sutta.htmlContent already stored in IndexedDB)
+ * so any raw Markdown blocks or inline syntax render cleanly, while preserving:
+ * - plain-text non-Markdown content untouched
+ * - all <mark data-annotation-id="..." class="annotated"> tags
+ * - existing semantic HTML elements
+ */
+export function renderMarkdownInHtml(html) {
+  if (!html) return '';
+  if (typeof DOMParser === 'undefined') {
+    return formatInlineMarkdownInHtml(html);
+  }
+
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const nodes = Array.from(doc.body.childNodes);
+  const out = [];
+
+  const isSimpleBlock = (node) => {
+    if (node.nodeType !== Node.ELEMENT_NODE) return false;
+    const tag = node.tagName;
+    if (tag !== 'P' && tag !== 'DIV') return false;
+    return !node.querySelector('p, div, blockquote, ul, ol, table, pre, hr, h1, h2, h3, h4');
+  };
+
+  let i = 0;
+  while (i < nodes.length) {
+    const node = nodes[i];
+
+    // Bare text node at root
+    if (node.nodeType === Node.TEXT_NODE) {
+      const txt = node.nodeValue || '';
+      if (txt.trim()) {
+        out.push(`<p class="sutta-paragraph">${formatInlineMarkdownInHtml(escapeHtml(txt.trim()))}</p>`);
+      }
+      i++;
+      continue;
+    }
+
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      i++;
+      continue;
+    }
+
+    const tag = node.tagName;
+
+    // Headings: format inline markdown inside existing <h1>..<h6>
+    if (/^H[1-6]$/.test(tag)) {
+      const lower = tag.toLowerCase();
+      out.push(`<${lower}>${formatInlineMarkdownInHtml(node.innerHTML)}</${lower}>`);
+      i++;
+      continue;
+    }
+
+    // Already structured blocks: preserve structure, format inline markdown in non-code children
+    if (tag === 'PRE' || tag === 'HR' || tag === 'TABLE') {
+      out.push(node.outerHTML);
+      i++;
+      continue;
+    }
+
+    if (tag === 'BLOCKQUOTE' || tag === 'UL' || tag === 'OL') {
+      const clone = node.cloneNode(true);
+      clone.querySelectorAll('p, li').forEach((el) => {
+        el.innerHTML = formatInlineMarkdownInHtml(el.innerHTML);
+      });
+      if (!clone.querySelector('p, li')) {
+        clone.innerHTML = formatInlineMarkdownInHtml(clone.innerHTML);
+      }
+      out.push(clone.outerHTML);
+      i++;
+      continue;
+    }
+
+    if (!isSimpleBlock(node)) {
+      out.push(node.outerHTML);
+      i++;
+      continue;
+    }
+
+    const text = (node.textContent || '').trim();
+    const inner = node.innerHTML.trim();
+
+    // Empty paragraph (e.g. <p><br/></p>)
+    if (!text) {
+      out.push(node.outerHTML);
+      i++;
+      continue;
+    }
+
+    // Fenced code block across consecutive simple blocks
+    if (text.startsWith('```')) {
+      const codeLines = [];
+      i++;
+      while (i < nodes.length) {
+        const cur = nodes[i];
+        const curText = (cur.textContent || '').trim();
+        if (curText.startsWith('```')) {
+          i++;
+          break;
+        }
+        codeLines.push(cur.textContent || '');
+        i++;
+      }
+      out.push(`<pre class="sutta-pre"><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    // Horizontal rule
+    if (isHorizontalRule(text)) {
+      out.push('<hr class="sutta-hr" />');
+      i++;
+      continue;
+    }
+
+    // Markdown heading inside <p> / <div>
+    const headingMatch = text.match(/^(#{1,6})\s+/);
+    if (headingMatch) {
+      const level = Math.min(4, Math.max(1, headingMatch[1].length));
+      const hTag = level === 1 ? 'h2' : `h${level}`;
+      const stripped = stripLeadingMarkerHtml(inner, /^\s*#{1,6}\s+/);
+      out.push(`<${hTag}>${formatInlineMarkdownInHtml(stripped)}</${hTag}>`);
+      i++;
+      continue;
+    }
+
+    // GFM Table across consecutive simple blocks
+    if (
+      isTableRow(text) &&
+      i + 1 < nodes.length &&
+      isSimpleBlock(nodes[i + 1]) &&
+      isTableSeparator(nodes[i + 1].textContent || '')
+    ) {
+      const headerHtml = inner;
+      i += 2;
+      const bodyRows = [];
+      while (
+        i < nodes.length &&
+        isSimpleBlock(nodes[i]) &&
+        isTableRow(nodes[i].textContent || '')
+      ) {
+        bodyRows.push(nodes[i].innerHTML.trim());
+        i++;
+      }
+      out.push(buildTableHtml(headerHtml, bodyRows));
+      continue;
+    }
+
+    // Blockquote across consecutive simple blocks starting with >
+    if (/^>\s?/.test(text)) {
+      const quoteParas = [];
+      while (
+        i < nodes.length &&
+        isSimpleBlock(nodes[i]) &&
+        /^>\s?/.test((nodes[i].textContent || '').trim())
+      ) {
+        const qInner = stripLeadingMarkerHtml(nodes[i].innerHTML.trim(), /^\s*(?:&gt;|>)\s?/);
+        if (qInner.trim()) {
+          quoteParas.push(`<p>${formatInlineMarkdownInHtml(qInner)}</p>`);
+        }
+        i++;
+      }
+      if (quoteParas.length > 0) {
+        out.push(`<blockquote class="sutta-blockquote">${quoteParas.join('')}</blockquote>`);
+      }
+      continue;
+    }
+
+    // Unordered list across consecutive simple blocks
+    if (/^[-*+]\s+/.test(text)) {
+      const items = [];
+      while (
+        i < nodes.length &&
+        isSimpleBlock(nodes[i]) &&
+        /^[-*+]\s+/.test((nodes[i].textContent || '').trim())
+      ) {
+        const liInner = stripLeadingMarkerHtml(nodes[i].innerHTML.trim(), /^\s*[-*+]\s+/);
+        items.push(`<li>${formatInlineMarkdownInHtml(liInner)}</li>`);
+        i++;
+      }
+      out.push(`<ul class="sutta-list">${items.join('')}</ul>`);
+      continue;
+    }
+
+    // Ordered list across consecutive simple blocks
+    if (/^\d+\.\s+/.test(text)) {
+      const items = [];
+      while (
+        i < nodes.length &&
+        isSimpleBlock(nodes[i]) &&
+        /^\d+\.\s+/.test((nodes[i].textContent || '').trim())
+      ) {
+        const liInner = stripLeadingMarkerHtml(nodes[i].innerHTML.trim(), /^\s*\d+\.\s+/);
+        items.push(`<li>${formatInlineMarkdownInHtml(liInner)}</li>`);
+        i++;
+      }
+      out.push(`<ol class="sutta-list">${items.join('')}</ol>`);
+      continue;
+    }
+
+    // Normal paragraph: preserve class & attributes, apply inline markdown formatting
+    const formatted = formatInlineMarkdownInHtml(node.innerHTML);
+    const cls = node.className ? ` class="${node.className}"` : ' class="sutta-paragraph"';
+    out.push(`<p${cls}>${formatted}</p>`);
+    i++;
+  }
+
+  return out.join('');
+}

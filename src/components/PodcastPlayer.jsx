@@ -1,4 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
+import {
+  IconHeadphones,
+  IconClose,
+  IconPlay,
+  IconPause,
+  IconVolume,
+  IconDownload,
+  IconRefresh,
+  IconTrash,
+} from './Icons';
 
 export default function PodcastPlayer({
   title,
@@ -26,7 +36,7 @@ export default function PodcastPlayer({
       setPlaybackError(null);
       audioRef.current.src = audioUrl;
       audioRef.current.load();
-      
+
       const playPromise = audioRef.current.play();
       if (playPromise !== undefined) {
         playPromise
@@ -121,46 +131,38 @@ export default function PodcastPlayer({
           onEnded={() => setIsPlaying(false)}
           onError={(e) => {
             console.error('Lỗi file audio:', e);
-            setPlaybackError('Lỗi định dạng audio từ API.');
+            setPlaybackError('Lỗi định dạng audio.');
           }}
         />
 
         <div className="podcast-header">
-          <div className="podcast-badge-group">
-            <span className="podcast-badge main-badge">
-              🎙 Audio Podcast
-            </span>
-            {isCached && (
-              <span className="podcast-badge cache-badge">
-                💾 Đã lưu
-              </span>
-            )}
+          <div className="podcast-meta-label">
+            <IconHeadphones size={15} />
+            <span>Audio bài đọc{isCached ? ' · Đã lưu cục bộ' : ''}</span>
           </div>
-          <button className="podcast-close-btn" onClick={onClose} title="Đóng trình phát">
-            ✕
+          <button className="podcast-close-btn" onClick={onClose} title="Đóng trình phát" aria-label="Đóng trình phát">
+            <IconClose size={15} />
           </button>
         </div>
 
-        {/* Title */}
-        <div className="podcast-title">{title || 'Đang tạo Audio cho bài đọc...'}</div>
+        <div className="podcast-title">{title || 'Đang tải audio...'}</div>
 
-        {/* Loading state with Live Progress Bar */}
         {isLoading && (
           <div style={{ marginBottom: 14 }}>
             <div className="podcast-status loading" style={{ marginBottom: 8 }}>
               <span className="spinner" />
-              <span style={{ flex: 1 }}>{statusMessage || 'Đang tạo giọng đọc AI...'}</span>
-              <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--annotation-color)', minWidth: 36, textAlign: 'right' }}>
+              <span style={{ flex: 1 }}>{statusMessage || 'Đang xử lý audio...'}</span>
+              <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--annotation-color)', fontVariantNumeric: 'tabular-nums' }}>
                 {progressPercent || 10}%
               </span>
             </div>
-            <div style={{ height: 4, background: 'var(--bg3)', borderRadius: 2, overflow: 'hidden' }}>
+            <div style={{ height: 3, background: 'var(--bg3)', borderRadius: 2, overflow: 'hidden' }}>
               <div
                 style={{
                   width: `${progressPercent || 10}%`,
                   height: '100%',
                   background: 'var(--annotation-color)',
-                  transition: 'width 0.4s ease-out',
+                  transition: 'width 0.3s cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               />
             </div>
@@ -168,15 +170,12 @@ export default function PodcastPlayer({
         )}
 
         {playbackError && (
-          <div className="podcast-alert error">
-            ⚠️ {playbackError}
-          </div>
+          <div className="podcast-alert error">{playbackError}</div>
         )}
 
-        {/* Error state */}
         {error && (
           <div className="podcast-status error">
-            <div style={{ fontWeight: 600, marginBottom: 4 }}>❌ Không thể tạo Audio</div>
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>Không thể phát audio</div>
             <div>{error}</div>
             {onRetry && (
               <button className="btn btn-sm btn-primary" style={{ marginTop: 10 }} onClick={onRetry}>
@@ -186,10 +185,8 @@ export default function PodcastPlayer({
           </div>
         )}
 
-        {/* Audio Player Controls */}
         {!isLoading && audioUrl && (
           <div className="podcast-controls">
-            {/* Progress Slider */}
             <div className="podcast-timeline">
               <span className="time-text">{formatTime(currentTime)}</span>
               <input
@@ -204,10 +201,10 @@ export default function PodcastPlayer({
               <span className="time-text">{formatTime(duration)}</span>
             </div>
 
-            {/* Main Action Bar */}
             <div className="podcast-actions">
               <button className={`podcast-play-btn ${isPlaying ? 'playing' : ''}`} onClick={togglePlay}>
-                {isPlaying ? '⏸ Tạm dừng' : '▶ Phát'}
+                {isPlaying ? <IconPause size={13} /> : <IconPlay size={13} />}
+                <span>{isPlaying ? 'Tạm dừng' : 'Phát'}</span>
               </button>
 
               <div className="podcast-speed-options">
@@ -223,7 +220,7 @@ export default function PodcastPlayer({
               </div>
 
               <div className="podcast-volume">
-                <span className="volume-icon">🔊</span>
+                <span className="volume-icon"><IconVolume size={14} /></span>
                 <input
                   type="range"
                   className="volume-slider"
@@ -232,23 +229,25 @@ export default function PodcastPlayer({
                   step="0.05"
                   value={volume}
                   onChange={handleVolumeChange}
+                  aria-label="Âm lượng"
                 />
               </div>
 
               <div className="podcast-secondary-actions">
-                <button className="podcast-action-btn" onClick={handleDownload} title="Tải MP3 về máy">
-                  ⬇ Tải về
+                <button className="podcast-action-btn" onClick={handleDownload} title="Tải audio về máy">
+                  <IconDownload size={13} />
+                  <span>Tải về</span>
                 </button>
 
                 {onRegenerate && (
-                  <button className="podcast-action-btn" onClick={onRegenerate} title="Tạo lại Audio mới từ Gemini AI">
-                    🔄 Đọc lại
+                  <button className="podcast-action-btn" onClick={onRegenerate} title="Phát lại từ đầu">
+                    <IconRefresh size={13} />
                   </button>
                 )}
 
                 {isCached && onDeleteCache && (
-                  <button className="podcast-action-btn danger" onClick={onDeleteCache} title="Xóa bản lưu audio này">
-                    🗑 Xóa
+                  <button className="podcast-action-btn danger" onClick={onDeleteCache} title="Xóa file audio đã lưu">
+                    <IconTrash size={13} />
                   </button>
                 )}
               </div>
