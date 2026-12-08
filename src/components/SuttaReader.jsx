@@ -8,6 +8,7 @@ import 'katex/dist/katex.min.css';
 import { get as getStore, set as setStore, del as delStore } from 'idb-keyval';
 import { useApp } from '../context/AppContext';
 import { renderMarkdownInHtml } from '../utils/markdownHtml';
+import { useMermaidReader } from '../utils/mermaidReader';
 import PodcastPlayer from './PodcastPlayer';
 import {
   IconHeadphones,
@@ -365,6 +366,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
       lastRenderedHtmlRef.current = ref.current.innerHTML;
     }
   }, [sutta, markdownEnabled]);
+  useMermaidReader(ref, markdownEnabled);
 
   const handleBlur = () => {
     if (!ref.current) return;
@@ -649,8 +651,18 @@ function calculateReadingTime(sutta) {
   return { minutes, words };
 }
 
+const summaryBlocks = {
+  pre({ node, children }) {
+    const languages = node.children[0]?.properties?.className;
+    const pre = <pre>{children}</pre>;
+    return languages?.includes('language-mermaid') ? <div className="sutta-mermaid">{pre}</div> : pre;
+  },
+};
+
 const MarkdownSummary = memo(function MarkdownSummary({ content }) {
-  return <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown>;
+  const ref = useRef(null);
+  useMermaidReader(ref);
+  return <div ref={ref}><ReactMarkdown components={summaryBlocks} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
 });
 
 function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId }) {
@@ -957,6 +969,7 @@ export default function SuttaReader({ sutta }) {
     window.addEventListener('resize', updateCalculations);
 
     const el = getActiveColumnContainer();
+    el?.addEventListener('diagram-layout', updateCalculations);
     let observer;
     if (el && window.ResizeObserver) {
       observer = new ResizeObserver(updateCalculations);
@@ -972,6 +985,7 @@ export default function SuttaReader({ sutta }) {
 
     return () => {
       window.removeEventListener('resize', updateCalculations);
+      el?.removeEventListener('diagram-layout', updateCalculations);
       if (observer) observer.disconnect();
       cancelAnimationFrame(rafId);
       clearTimeout(timer);

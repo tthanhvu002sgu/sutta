@@ -241,6 +241,9 @@ function AppShell() {
       }
     });
 
+    tempDiv.querySelectorAll('pre > code.language-mermaid').forEach(code => {
+      code.parentElement.replaceWith(document.createTextNode(`\n\n\`\`\`mermaid\n${code.textContent}\n\`\`\`\n\n`));
+    });
     tempDiv.querySelectorAll('strong, b').forEach(el => {
       el.replaceWith(document.createTextNode(`**${el.textContent}**`));
     });

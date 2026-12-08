@@ -137,8 +137,14 @@ export function textToHtml(text, { enableMarkdown = true } = {}) {
 
   if (!enableMarkdown) {
     const out = [];
+    let inMermaidBlock = false;
     for (const line of rawLines) {
       const trimmed = line.trim();
+      if (inMermaidBlock || isMermaidFence(trimmed)) {
+        out.push(`<p class="sutta-paragraph">${escapeHtml(line)}</p>`);
+        if (trimmed.startsWith('```')) inMermaidBlock = !inMermaidBlock;
+        continue;
+      }
       if (!trimmed) continue;
       if (trimmed.startsWith('#')) {
         out.push(`<h2>${escapeHtml(trimmed.replace(/^#+\s*/, ''))}</h2>`);
@@ -171,7 +177,7 @@ export function textToHtml(text, { enableMarkdown = true } = {}) {
         i++;
       }
       if (i < rawLines.length) i++; // skip closing ```
-      out.push(`<pre class="sutta-pre"><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      out.push(fencedBlock(trimmed, codeLines));
       continue;
     }
 
@@ -313,7 +319,11 @@ export function renderMarkdownInHtml(html) {
 
     // Already structured blocks: preserve structure, format inline markdown in non-code children
     if (tag === 'PRE' || tag === 'HR' || tag === 'TABLE') {
-      out.push(node.outerHTML);
+      if (tag === 'PRE' && node.querySelector('code.language-mermaid')) {
+        out.push(`<div class="sutta-mermaid">${node.outerHTML}</div>`);
+      } else {
+        out.push(node.outerHTML);
+      }
       i++;
       continue;
     }
@@ -361,7 +371,7 @@ export function renderMarkdownInHtml(html) {
         codeLines.push(cur.textContent || '');
         i++;
       }
-      out.push(`<pre class="sutta-pre"><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      out.push(fencedBlock(text, codeLines));
       continue;
     }
 
@@ -465,4 +475,16 @@ export function renderMarkdownInHtml(html) {
   }
 
   return out.join('');
+}
+
+function isMermaidFence(fence) {
+  return /^`{3}\s*mermaid(?:\s|$)/i.test(fence);
+}
+
+function fencedBlock(fence, lines) {
+  const source = escapeHtml(lines.join('\n'));
+  if (isMermaidFence(fence)) {
+    return `<div class="sutta-mermaid"><pre class="sutta-pre"><code class="language-mermaid">${source}</code></pre></div>`;
+  }
+  return `<pre class="sutta-pre"><code>${source}</code></pre>`;
 }
