@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { get, set } from 'idb-keyval';
+import { get, getMany, set, setMany } from 'idb-keyval';
 import { initialSuttas } from '../data/initialData';
 
 const AppContext = createContext(null);
@@ -140,7 +140,13 @@ function buildUrlHash({ view, activeSuttaId, showSummary, settings }) {
 
 export function AppProvider({ children }) {
   const [isLoaded, setIsLoaded] = useState(false);
-  const [suttas, setSuttas] = useState([]);
+  const [documents, setSuttas] = useState([]);
+  const [positions, setPositions] = useState({});
+  const suttas = useMemo(() => documents.map(sutta =>
+    Object.hasOwn(positions, sutta.id)
+      ? { ...sutta, scrollPosition: positions[sutta.id] }
+      : sutta
+  ), [documents, positions]);
   const [activeSuttaId, setActiveSuttaId] = useState(null);
   const [view, setView] = useState('reader'); // 'reader' | 'settings'
   const [annotationMode, setAnnotationMode] = useState(false);
@@ -170,10 +176,12 @@ export function AppProvider({ children }) {
 
         if (oldSuttas) {
           loadedSuttas = JSON.parse(oldSuttas);
-          await set('sutta-suttas', loadedSuttas);
+          await setMany([['sutta-suttas', loadedSuttas], ['sutta-positions', {}]]);
           localStorage.removeItem('sutta-suttas'); // Clean up after migration
         } else {
-          loadedSuttas = await get('sutta-suttas');
+          const [library, bookmarks] = await getMany(['sutta-suttas', 'sutta-positions']);
+          loadedSuttas = library;
+          setPositions(bookmarks || {});
         }
 
         if (oldSettings) {
@@ -255,7 +263,8 @@ export function AppProvider({ children }) {
     suttasRef.current = suttas;
   }, [suttas]);
 
-  const pendingSaveRef = useRef(false);
+  const pendingSaveRef = useRef(null);
+  const lastDocumentsRef = useRef(null);
   const saveTimeoutRef = useRef(null);
   const isFirstLoadRef = useRef(true);
 
@@ -265,8 +274,15 @@ export function AppProvider({ children }) {
         clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = null;
       }
-      pendingSaveRef.current = false;
-      set('sutta-suttas', suttasRef.current).catch(err => console.error('Failed to save suttas', err));
+      const { documents, positions } = pendingSaveRef.current;
+      pendingSaveRef.current = null;
+      const entries = [['sutta-positions', positions]];
+      if (documents !== lastDocumentsRef.current) entries.push(['sutta-suttas', documents]);
+      lastDocumentsRef.current = documents;
+      setMany(entries).catch(err => {
+        lastDocumentsRef.current = null;
+        console.error('Failed to save suttas', err);
+      });
     }
   }, []);
 
@@ -274,14 +290,15 @@ export function AppProvider({ children }) {
     if (!isLoaded) return;
     if (isFirstLoadRef.current) {
       isFirstLoadRef.current = false;
+      lastDocumentsRef.current = documents;
       return;
     }
-    pendingSaveRef.current = true;
+    pendingSaveRef.current = { documents, positions };
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(() => {
       flushSuttas();
     }, 1200);
-  }, [suttas, isLoaded, flushSuttas]);
+  }, [documents, positions, isLoaded, flushSuttas]);
 
   useEffect(() => {
     const handleEmergencyFlush = () => {
@@ -367,12 +384,21 @@ export function AppProvider({ children }) {
   }, []);
 
   const deleteSutta = useCallback((id) => {
+    setPositions(prev => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     setSuttas(prev => prev.filter(s => s.id !== id));
     setActiveSuttaId(currentActive => {
       if (currentActive !== id) return currentActive;
       const remaining = suttasRef.current.filter(s => s.id !== id);
       return remaining[0]?.id || null;
     });
+  }, []);
+
+  const savePosition = useCallback((id, position) => {
+    setPositions(prev => prev[id] === position ? prev : { ...prev, [id]: position });
   }, []);
 
   const updateSutta = useCallback((id, updates) => {
@@ -403,6 +429,7 @@ export function AppProvider({ children }) {
   }, []);
   
   const restoreData = useCallback((importedSuttas) => {
+    setPositions({});
     setSuttas(importedSuttas);
     setActiveSuttaId(importedSuttas[0]?.id || null);
   }, []);
@@ -493,7 +520,7 @@ export function AppProvider({ children }) {
     isDeepMode, setIsDeepMode,
     showRightSidebar, setShowRightSidebar,
     settings, updateSetting,
-    addSutta, deleteSutta, updateSutta,
+    addSutta, deleteSutta, updateSutta, savePosition,
     addAnnotation, removeAnnotation,
     restoreData,
     syncToGist, syncFromGist,
@@ -505,7 +532,7 @@ export function AppProvider({ children }) {
     view, annotationMode, showSummary,
     autoScroll, autoScrollSpeed, isDeepMode, showRightSidebar,
     settings, updateSetting,
-    addSutta, deleteSutta, updateSutta,
+    addSutta, deleteSutta, updateSutta, savePosition,
     addAnnotation, removeAnnotation,
     restoreData,
     syncToGist, syncFromGist,

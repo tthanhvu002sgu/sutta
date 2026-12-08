@@ -844,7 +844,6 @@ html, body, #root {
   flex: 1;
   overflow-y: auto;
   padding: 48px var(--editor-padding-x, 15%) 80px;
-  scroll-behavior: smooth;
   transition: padding var(--dur-med) var(--ease-out);
 }
 
@@ -1158,17 +1157,6 @@ html, body, #root {
   font-weight: 600;
   color: var(--text-muted);
   background: var(--bg2);
-}
-
-/* Native CSS Virtualization for Long Texts (Scroll Mode only) */
-.editor-area:not(.paged-mode) .sutta-paragraph {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1.6em;
-}
-
-.paged-mode .sutta-paragraph {
-  content-visibility: visible !important;
-  contain-intrinsic-size: none !important;
 }
 
 /* Annotated tokens */

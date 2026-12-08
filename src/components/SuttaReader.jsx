@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
@@ -643,7 +643,11 @@ function calculateReadingTime(sutta) {
   return { minutes, words };
 }
 
-function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId, scrollPosition }) {
+const MarkdownSummary = memo(function MarkdownSummary({ content }) {
+  return <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown>;
+});
+
+function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId }) {
   const barRef = useRef(null);
 
   useEffect(() => {
@@ -651,42 +655,42 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
     const el = targetRef.current;
     if (!el) return;
 
-    let ticking = false;
+    let frameId = null;
     const updateBar = () => {
       const maxScroll = el.scrollHeight - el.clientHeight;
       const progress = maxScroll > 0 ? el.scrollTop / maxScroll : 0;
       if (barRef.current) {
         barRef.current.style.transform = `scaleX(${Math.min(1, Math.max(0, progress))})`;
       }
-      ticking = false;
+      frameId = null;
     };
 
     const onScroll = () => {
-      if (!ticking) {
-        requestAnimationFrame(updateBar);
-        ticking = true;
+      if (frameId === null) {
+        frameId = requestAnimationFrame(updateBar);
       }
     };
 
     el.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', updateBar);
+    window.addEventListener('resize', onScroll);
 
     let resizeObserver;
     if (window.ResizeObserver) {
-      resizeObserver = new ResizeObserver(updateBar);
+      resizeObserver = new ResizeObserver(onScroll);
       resizeObserver.observe(el);
+      const content = el.querySelector('.editor-inner');
+      if (content) resizeObserver.observe(content);
     }
 
     updateBar();
-    const rafId = requestAnimationFrame(updateBar);
 
     return () => {
       el.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', updateBar);
+      window.removeEventListener('resize', onScroll);
       if (resizeObserver) resizeObserver.disconnect();
-      cancelAnimationFrame(rafId);
+      if (frameId !== null) cancelAnimationFrame(frameId);
     };
-  }, [targetRef, isPagedMode, suttaId, scrollPosition]);
+  }, [targetRef, isPagedMode, suttaId]);
 
   useEffect(() => {
     if (!isPagedMode) return;
@@ -709,7 +713,7 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 
 
 export default function SuttaReader({ sutta }) {
-  const { annotationMode, updateSutta, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
+  const { annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
@@ -932,9 +936,9 @@ export default function SuttaReader({ sutta }) {
 
     if (scrollSaveTimeoutRef.current) clearTimeout(scrollSaveTimeoutRef.current);
     scrollSaveTimeoutRef.current = setTimeout(() => {
-      updateSutta(sutta.id, { scrollPosition: targetScrollLeft });
+      savePosition(sutta.id, targetScrollLeft);
     }, 800);
-  }, [totalPages, sutta.id, updateSutta, getActiveColumnContainer]);
+  }, [totalPages, sutta.id, savePosition, getActiveColumnContainer]);
 
   useEffect(() => {
     if (!isPagedMode) return;
@@ -1070,19 +1074,21 @@ export default function SuttaReader({ sutta }) {
       let fractionalScroll = 0;
 
       const scrollLoop = (time) => {
-        if (autoScroll && scrollAreaRef.current) {
-          const delta = time - lastTime;
+        const el = scrollAreaRef.current;
+        if (el) {
+          const delta = Math.min(time - lastTime, 100);
           const scrollAmount = (autoScrollSpeed * 20 * delta) / 1000;
           
           fractionalScroll += scrollAmount;
           if (fractionalScroll >= 1) {
             const pixelsToScroll = Math.floor(fractionalScroll);
-            scrollAreaRef.current.scrollTop += pixelsToScroll;
+            const top = el.scrollTop;
+            if (top >= el.scrollHeight - el.clientHeight - 1) {
+              setAutoScroll(false);
+              return;
+            }
+            el.scrollTop = top + pixelsToScroll;
             fractionalScroll -= pixelsToScroll;
-          }
-
-          if (scrollAreaRef.current.scrollTop + scrollAreaRef.current.clientHeight >= scrollAreaRef.current.scrollHeight - 1) {
-            setAutoScroll(false);
           }
         }
         lastTime = time;
@@ -1122,9 +1128,9 @@ export default function SuttaReader({ sutta }) {
 
     if (scrollSaveTimeoutRef.current) clearTimeout(scrollSaveTimeoutRef.current);
     scrollSaveTimeoutRef.current = setTimeout(() => {
-      updateSutta(sutta.id, { scrollPosition: scrollTop });
+      savePosition(sutta.id, scrollTop);
     }, 800);
-  }, [sutta.id, updateSutta, isPagedMode]);
+  }, [sutta.id, savePosition, isPagedMode]);
 
   useEffect(() => {
     return () => {
@@ -1343,7 +1349,7 @@ export default function SuttaReader({ sutta }) {
       ) : (
         <div className="markdown-body" style={{ fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6 }}>
           {sutta.summaryContent ? (
-            <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{sutta.summaryContent}</ReactMarkdown>
+            <MarkdownSummary content={sutta.summaryContent} />
           ) : (
             <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
               Chưa có nội dung. Bấm "Sửa" để dán bản giải thích vào đây.
@@ -1390,7 +1396,6 @@ export default function SuttaReader({ sutta }) {
         currentPage={currentPage}
         totalPages={totalPages}
         suttaId={sutta.id}
-        scrollPosition={sutta.scrollPosition || 0}
       />
 
       {isPagedMode ? (
