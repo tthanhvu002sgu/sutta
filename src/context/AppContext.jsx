@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { get, getMany, set, setMany } from 'idb-keyval';
 import { initialSuttas } from '../data/initialData';
+import { asLocalSutta, loadPublicLibrary, mergePublicLibrary } from '../data/apiLibrary';
 
 const AppContext = createContext(null);
 
@@ -142,6 +143,7 @@ function buildUrlHash({ view, activeSuttaId, showSummary, settings }) {
 export function AppProvider({ children }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [documents, setSuttas] = useState([]);
+  const [hiddenApiIds, setHiddenApiIds] = useState([]);
   const [positions, setPositions] = useState({});
   const suttas = useMemo(() => documents.map(sutta =>
     Object.hasOwn(positions, sutta.id)
@@ -166,7 +168,9 @@ export function AppProvider({ children }) {
 
   // Initial load
   useEffect(() => {
+    let cancelled = false;
     async function loadData() {
+      const publicLibrary = loadPublicLibrary();
       try {
         // Migration from localStorage
         const oldSuttas = localStorage.getItem('sutta-suttas');
@@ -193,7 +197,12 @@ export function AppProvider({ children }) {
           loadedSettings = await get('sutta-settings');
         }
 
-        const finalSuttas = loadedSuttas || initialSuttas;
+        const hidden = await get('sutta-hidden-api-ids') ?? (loadedSuttas
+          ? initialSuttas.filter(sample => !loadedSuttas.some(sutta => sutta.id === sample.id)).map(sample => sample.id)
+          : []);
+        const finalSuttas = mergePublicLibrary(loadedSuttas || initialSuttas, await publicLibrary, hidden);
+        if (cancelled) return;
+        setHiddenApiIds(hidden);
         setSuttas(finalSuttas);
 
         let finalSettings = { ...DEFAULT_SETTINGS, ...loadedSettings };
@@ -219,14 +228,16 @@ export function AppProvider({ children }) {
 
         setSettings(finalSettings);
       } catch (err) {
+        if (cancelled) return;
         console.error('Failed to load from IndexedDB', err);
         setSuttas(initialSuttas);
         setActiveSuttaId(initialSuttas[0]?.id || null);
       } finally {
-        setIsLoaded(true);
+        if (!cancelled) setIsLoaded(true);
       }
     }
     loadData();
+    return () => { cancelled = true; };
   }, []);
 
   // Sync state to URL hash
@@ -275,10 +286,12 @@ export function AppProvider({ children }) {
         clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = null;
       }
-      const { documents, positions } = pendingSaveRef.current;
+      const { documents, positions, hiddenApiIds } = pendingSaveRef.current;
       pendingSaveRef.current = null;
       const entries = [['sutta-positions', positions]];
-      if (documents !== lastDocumentsRef.current) entries.push(['sutta-suttas', documents]);
+      if (documents !== lastDocumentsRef.current) {
+        entries.push(['sutta-suttas', documents], ['sutta-hidden-api-ids', hiddenApiIds]);
+      }
       lastDocumentsRef.current = documents;
       setMany(entries).catch(err => {
         lastDocumentsRef.current = null;
@@ -294,12 +307,12 @@ export function AppProvider({ children }) {
       lastDocumentsRef.current = documents;
       return;
     }
-    pendingSaveRef.current = { documents, positions };
+    pendingSaveRef.current = { documents, positions, hiddenApiIds };
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(() => {
       flushSuttas();
     }, 1200);
-  }, [documents, positions, isLoaded, flushSuttas]);
+  }, [documents, positions, hiddenApiIds, isLoaded, flushSuttas]);
 
   useEffect(() => {
     const handleEmergencyFlush = () => {
@@ -385,6 +398,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const deleteSutta = useCallback((id) => {
+    setHiddenApiIds(prev => prev.includes(id) ? prev : [...prev, id]);
     setPositions(prev => {
       const next = { ...prev };
       delete next[id];
@@ -403,14 +417,19 @@ export function AppProvider({ children }) {
   }, []);
 
   const updateSutta = useCallback((id, updates) => {
-    setSuttas(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s));
+    const fields = Object.entries(updates);
+    setSuttas(prev => prev.map(sutta =>
+      sutta.id === id && fields.some(([key, value]) => sutta[key] !== value)
+        ? { ...asLocalSutta(sutta), ...updates }
+        : sutta
+    ));
   }, []);
 
   const addAnnotation = useCallback((suttaId, tokenKey, word, note, extraProps = {}) => {
     setSuttas(prev => prev.map(s => {
       if (s.id !== suttaId) return s;
       return {
-        ...s,
+        ...asLocalSutta(s),
         annotations: { ...s.annotations, [tokenKey]: { word, note, ...extraProps } }
       };
     }));
@@ -421,7 +440,7 @@ export function AppProvider({ children }) {
       if (s.id !== suttaId) return s;
       const annotations = { ...s.annotations };
       delete annotations[tokenKey];
-      return { ...s, annotations };
+      return { ...asLocalSutta(s), annotations };
     }));
   }, []);
 
@@ -430,6 +449,9 @@ export function AppProvider({ children }) {
   }, []);
   
   const restoreData = useCallback((importedSuttas) => {
+    const restoredIds = new Set(importedSuttas.map(sutta => sutta.id));
+    const previousIds = suttasRef.current.map(sutta => sutta.id);
+    setHiddenApiIds(prev => [...new Set([...prev, ...previousIds])].filter(id => !restoredIds.has(id)));
     setPositions({});
     setSuttas(importedSuttas);
     setActiveSuttaId(importedSuttas[0]?.id || null);

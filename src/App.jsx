@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
 import Settings from './components/Settings';
 import UploadModal from './components/UploadModal';
+import { escapeHtml } from './utils/markdownHtml';
 import {
   IconMenu,
   IconFocus,
@@ -167,7 +168,7 @@ function AppShell() {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>${activeSutta.title}</title>
+  <title>${escapeHtml(activeSutta.title)}</title>
   <style>
     body {
       font-family: ${fontFamily};
@@ -200,8 +201,8 @@ function AppShell() {
   </style>
 </head>
 <body>
-  <h1>${activeSutta.title || 'Không có tiêu đề'}</h1>
-  ${activeSutta.subtitle ? `<div class="sutta-subtitle">${activeSutta.subtitle}</div>` : ''}
+  <h1>${escapeHtml(activeSutta.title || 'Không có tiêu đề')}</h1>
+  ${activeSutta.subtitle ? `<div class="sutta-subtitle">${escapeHtml(activeSutta.subtitle)}</div>` : ''}
   ${tempDiv.innerHTML}
   ${standaloneHtml}
 </body>

@@ -1,6 +1,6 @@
 # Sutta Annotator
 
-Ứng dụng web tĩnh (SPA) hỗ trợ đọc, tra cứu, chú thích và nghe bài giảng/podcast kinh điển Phật giáo Pali - Việt.
+Ứng dụng web hỗ trợ đọc, tra cứu, chú thích và nghe bài giảng/podcast kinh điển Phật giáo Pali - Việt.
 
 ---
 
@@ -134,3 +134,27 @@ src/
 - [ ] Hỗ trợ phân loại / gắn thẻ tag cho các chú giải (ví dụ: Thuật ngữ Pali, Điển tích, Triết học).
 - [ ] Tính năng tìm kiếm nhanh trong danh sách chú giải của bài kinh.
 - [ ] Hỗ trợ xuất riêng danh mục chú giải ra định dạng PDF / Excel / Word.
+
+## 6. API thư viện kinh dùng chung
+
+| Phương thức | Đường dẫn | Công dụng |
+| --- | --- | --- |
+| `GET` | `/api/suttas` | Liệt kê ID, tiêu đề và phiên bản. Thêm `?include=content` để nhận cả nội dung. |
+| `GET` | `/api/suttas/{id}` | Đọc một bài và lấy `ETag` cho lần cập nhật tiếp theo. |
+| `POST` | `/api/suttas` | Tạo bài mới với `id`, `title` và `text`. |
+| `PATCH` | `/api/suttas/{id}` | Cập nhật các trường được gửi. Gửi `If-Match` với giá trị `ETag` từ lần đọc gần nhất. |
+
+`text` là nội dung kinh, `summary` là bản giải thích Markdown và `subtitle` là phụ đề. `format` nhận `markdown` (mặc định) hoặc `plain`. Đọc công khai. Tạo và sửa dùng `Authorization: Bearer <SUTTA_API_KEY>` cùng `Content-Type: application/json`. Khi nhận `412`, đọc lại bài và kiểm tra nội dung mới trước khi gửi bản cập nhật. `428` báo thiếu `If-Match`.
+
+```http
+PATCH /api/suttas/dhp-1
+Authorization: Bearer <SUTTA_API_KEY>
+Content-Type: application/json
+If-Match: "1"
+
+{"summary":"Bản giải thích cập nhật."}
+```
+
+- **Phát triển:** Đặt `SUTTA_API_KEY` trong `.env.local` rồi chạy `npm run dev`. API tại `http://localhost:5173/api/suttas` ghi vào `sutta-store.local`.
+- **Vercel:** Đặt `SUTTA_API_KEY`, `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` trong môi trường đích rồi triển khai lại. Cất khóa ở máy chủ và cung cấp khóa ghi cho ứng dụng hoặc trợ lý AI cần chỉnh sửa. [Vercel Functions](https://vercel.com/docs/functions) · [Upstash Redis REST API](https://upstash.com/docs/redis/features/restapi)
+- **Dữ liệu:** API khởi tạo từ hai bài mẫu. Trình đọc tải phiên bản API khi mở hoặc tải lại trang. Một bài đã sửa cục bộ được ưu tiên trên trình duyệt đó. Bài nhập riêng, chú thích cá nhân, âm thanh và cài đặt thuộc thư viện trình duyệt. Để đưa một bài cục bộ vào thư viện dùng chung, gửi phần nội dung muốn công bố qua `POST`.

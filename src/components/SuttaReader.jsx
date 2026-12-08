@@ -1,5 +1,6 @@
 import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
+import DOMPurify from 'dompurify';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
@@ -358,7 +359,9 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
       ref.current.dataset.suttaId = sutta.id;
       const rawHtml = migrateSuttaToHtml(sutta);
       const displayHtml = markdownEnabled ? renderMarkdownInHtml(rawHtml) : rawHtml;
-      ref.current.innerHTML = displayHtml;
+      ref.current.innerHTML = sutta.apiFormat
+        ? DOMPurify.sanitize(displayHtml, { USE_PROFILES: { html: true }, ADD_ATTR: ['target'], FORBID_ATTR: ['style'] })
+        : displayHtml;
       lastRenderedHtmlRef.current = ref.current.innerHTML;
     }
   }, [sutta, markdownEnabled]);
@@ -367,7 +370,10 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
     if (!ref.current) return;
     const currentHtml = ref.current.innerHTML;
     if (currentHtml !== lastRenderedHtmlRef.current) {
-      const nextHtml = markdownEnabled ? renderMarkdownInHtml(currentHtml) : currentHtml;
+      const rendered = markdownEnabled ? renderMarkdownInHtml(currentHtml) : currentHtml;
+      const nextHtml = sutta.apiFormat
+        ? DOMPurify.sanitize(rendered, { USE_PROFILES: { html: true }, ADD_ATTR: ['target'], FORBID_ATTR: ['style'] })
+        : rendered;
       if (nextHtml !== currentHtml) {
         ref.current.innerHTML = nextHtml;
       }
@@ -1362,7 +1368,7 @@ export default function SuttaReader({ sutta }) {
         sutta={sutta}
         isMobile={isMobile}
         isPagedMode={isPagedMode}
-        markdownEnabled={settings.markdownEnabled !== false}
+        markdownEnabled={settings.markdownEnabled !== false && sutta.apiFormat !== 'plain'}
         annotationMode={annotationMode}
         onShowPopup={setPopup}
         onOpenFindReplace={handleOpenFindReplace}
