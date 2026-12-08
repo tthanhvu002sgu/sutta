@@ -861,13 +861,14 @@ html, body, #root {
 .editor-area {
   flex: 1;
   overflow-y: auto;
-  padding: 48px var(--editor-padding-x, 15%) 80px;
+  padding: 0 var(--editor-padding-x, 15%) 80px;
   transition: padding var(--dur-med) var(--ease-out);
 }
 
 .editor-inner {
   max-width: 720px;
   margin: 0 auto;
+  padding-top: 48px;
 }
 
 .sutta-title {
@@ -961,6 +962,12 @@ html, body, #root {
   gap: 12px;
   flex-wrap: wrap;
   font-family: var(--ui-font);
+}
+
+.editor-inner > .summary-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .summary-toolbar-left,
@@ -2124,7 +2131,11 @@ input[type="color"] {
   }
 
   .editor-area {
-    padding: 24px 18px 64px !important;
+    padding: 0 18px 64px !important;
+  }
+
+  .editor-inner {
+    padding-top: 24px;
   }
 
   .sutta-title {
