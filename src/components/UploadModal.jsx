@@ -81,7 +81,7 @@ export default function UploadModal({ onClose }) {
       id: 'sutta-' + generateId(),
       title: title.trim(),
       subtitle: subtitle.trim(),
-      createdAt: new Date().toISOString().slice(0, 10),
+      createdAt: new Date().toISOString(),
       content,
       htmlContent,
       markdownSource: formatMode === 'markdown' ? text : undefined,

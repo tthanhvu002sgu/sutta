@@ -1,4 +1,4 @@
-import { useState, memo } from 'react';
+import { useState, useMemo, memo } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   IconDharma,
@@ -10,15 +10,32 @@ import {
   IconSettings,
 } from './Icons';
 
+const titleCollator = new Intl.Collator('vi', { sensitivity: 'base' });
+
+function creationTime(sutta) {
+  const time = Date.parse(sutta.createdAt);
+  return Number.isNaN(time) ? -Infinity : time;
+}
+
 function Sidebar({ onUpload, mobileOpen, onCloseMobile }) {
-  const { suttas, activeSuttaId, setActiveSuttaId, deleteSutta, setView, view } = useApp();
+  const { suttas, activeSuttaId, setActiveSuttaId, deleteSutta, setView, view, settings, updateSetting } = useApp();
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState(false);
+  const sortOrder = settings.librarySortOrder;
 
-  const filtered = suttas.filter(s =>
-    s.title.toLowerCase().includes(search.toLowerCase()) ||
-    s.subtitle?.toLowerCase().includes(search.toLowerCase())
-  );
+  const visibleSuttas = useMemo(() => {
+    const query = search.toLowerCase();
+    const matches = suttas.filter(s =>
+      s.title.toLowerCase().includes(query) ||
+      s.subtitle?.toLowerCase().includes(query)
+    );
+
+    if (sortOrder === 'title') {
+      return matches.sort((a, b) => titleCollator.compare(a.title, b.title));
+    }
+
+    return matches.sort((a, b) => creationTime(b) - creationTime(a));
+  }, [suttas, search, sortOrder]);
 
   return (
     <>
@@ -60,19 +77,30 @@ function Sidebar({ onUpload, mobileOpen, onCloseMobile }) {
         </div>
 
         <div className="sidebar-actions">
-          <button className="btn btn-sm btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={onUpload} id="btn-new-sutta">
+          <button className="btn btn-sm btn-primary" onClick={onUpload} id="btn-new-sutta">
             <IconPlus size={14} />
             <span>Thêm kinh mới</span>
           </button>
+          <label className="sidebar-sort">
+            <span>Sắp xếp</span>
+            <select
+              className="select-input"
+              value={sortOrder}
+              onChange={e => updateSetting('librarySortOrder', e.target.value)}
+            >
+              <option value="newest">Ngày tạo (mới nhất)</option>
+              <option value="title">Tên bài kinh (A–Z)</option>
+            </select>
+          </label>
         </div>
 
         <nav className="sidebar-list" aria-label="Danh sách kinh điển">
-          {filtered.length === 0 && (
+          {visibleSuttas.length === 0 && (
             <div className="sidebar-empty">
               Không tìm thấy bài kinh phù hợp
             </div>
           )}
-          {filtered.map(sutta => (
+          {visibleSuttas.map(sutta => (
             <div
               key={sutta.id}
               className={`sidebar-item${activeSuttaId === sutta.id && view === 'reader' ? ' active' : ''}`}

@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
   paddingX: 15,
   readingMode: 'scroll',
   markdownEnabled: true,
+  librarySortOrder: 'newest',
 };
 
 // Helper: Parse URL parameters and hash

@@ -225,8 +225,26 @@ html, body, #root {
 .sidebar-actions {
   padding: 6px 12px 10px;
   display: flex;
+  flex-direction: column;
   gap: 6px;
   border-bottom: 1px solid var(--border);
+}
+
+.sidebar-actions .btn {
+  justify-content: center;
+}
+
+.sidebar-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.sidebar-sort .select-input {
+  flex: 1;
+  min-width: 0;
 }
 
 .sidebar-list {
