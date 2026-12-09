@@ -47,7 +47,7 @@ export function useMermaidReader(ref, enabled = true) {
 
     function refresh() {
       for (const host of root.querySelectorAll('div.sutta-mermaid')) {
-        const source = host.querySelector('pre > code.language-mermaid')?.textContent;
+        const source = host.querySelector('pre > code[class~="language-mermaid" i]')?.textContent;
         if (source !== undefined && sources.get(host) !== source) {
           sources.set(host, source);
           draw(host, source);

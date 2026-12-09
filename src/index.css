@@ -1864,6 +1864,10 @@ input[type="color"] {
   display: none !important;
 }
 
+.paged-mode .markdown-body .sutta-mermaid {
+  break-inside: avoid-column !important;
+}
+
 .paged-mode h1,
 .paged-mode h2,
 .paged-mode h3,

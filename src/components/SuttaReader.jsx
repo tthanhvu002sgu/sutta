@@ -654,8 +654,9 @@ function calculateReadingTime(sutta) {
 const summaryBlocks = {
   pre({ node, children }) {
     const languages = node.children[0]?.properties?.className;
+    const isMermaid = languages?.some(language => language.toLowerCase() === 'language-mermaid');
     const pre = <pre>{children}</pre>;
-    return languages?.includes('language-mermaid') ? <div className="sutta-mermaid">{pre}</div> : pre;
+    return isMermaid ? <div className="sutta-mermaid">{pre}</div> : pre;
   },
 };
 
@@ -1360,7 +1361,7 @@ export default function SuttaReader({ sutta }) {
           className="form-textarea"
           spellCheck={false}
           style={{ width: '100%', height: isPagedMode ? '100%' : '400px', minHeight: isPagedMode ? 0 : '400px', padding: 16, fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6, border: 'none', background: 'transparent', resize: isPagedMode ? 'none' : 'vertical' }}
-          placeholder="Dán bản giải thích / tóm tắt từ AI vào đây (Hỗ trợ Markdown)..."
+          placeholder="Dán bản giải thích hoặc tóm tắt vào đây. Hỗ trợ Markdown và sơ đồ trong khối ```mermaid."
           value={localSummary}
           onChange={handleSummaryChange}
           onBlur={handleSummaryBlur}
