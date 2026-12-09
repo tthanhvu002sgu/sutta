@@ -417,12 +417,13 @@ export function AppProvider({ children }) {
   }, []);
 
   const updateSutta = useCallback((id, updates) => {
-    const fields = Object.entries(updates);
-    setSuttas(prev => prev.map(sutta =>
-      sutta.id === id && fields.some(([key, value]) => sutta[key] !== value)
-        ? { ...asLocalSutta(sutta), ...updates }
-        : sutta
-    ));
+    setSuttas(prev => prev.map(sutta => {
+      if (sutta.id !== id) return sutta;
+      const changes = typeof updates === 'function' ? updates(sutta) : updates;
+      return Object.entries(changes).some(([key, value]) => sutta[key] !== value)
+        ? { ...asLocalSutta(sutta), ...changes }
+        : sutta;
+    }));
   }, []);
 
   const addAnnotation = useCallback((suttaId, tokenKey, word, note, extraProps = {}) => {

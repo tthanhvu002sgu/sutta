@@ -1067,6 +1067,88 @@ html, body, #root {
   color: var(--text);
 }
 
+.summary-editor {
+  display: grid;
+  align-items: stretch;
+}
+
+.summary-editor:has(.summary-edit-preview) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.summary-editor .summary-editor-input {
+  height: 400px;
+  min-height: 0;
+  padding: 16px;
+  border: none;
+  background: transparent;
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+}
+
+.summary-editor:has(.summary-edit-preview) .summary-editor-input {
+  resize: none;
+}
+
+.summary-edit-preview {
+  min-height: 0;
+  max-height: 400px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg2);
+}
+
+.summary-edit-preview img {
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.paged-mode .summary-editor {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.paged-mode .summary-editor .summary-editor-input {
+  height: 100%;
+  resize: none;
+}
+
+.paged-mode .summary-edit-preview {
+  max-height: none;
+}
+
+@media (max-width: 768px) {
+  .summary-editor:has(.summary-edit-preview) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .summary-editor:has(.summary-edit-preview) .summary-editor-input {
+    height: 240px;
+  }
+
+  .summary-edit-preview {
+    order: -1;
+    max-height: 160px;
+  }
+
+  .summary-edit-preview img {
+    max-height: 128px;
+  }
+
+  .paged-mode .summary-editor:has(.summary-edit-preview) {
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .paged-mode .summary-editor:has(.summary-edit-preview) .summary-editor-input {
+    height: 100%;
+  }
+}
+
 /* Body Typography & Markdown Support in FullEditor and MarkdownBody */
 .full-editor,
 .markdown-body {
@@ -1075,6 +1157,12 @@ html, body, #root {
   line-height: var(--line-height, 1.6);
   letter-spacing: var(--letter-spacing, 0.01em);
   color: var(--text);
+}
+
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
 }
 
 .full-editor h1,
@@ -1924,11 +2012,16 @@ input[type="color"] {
   padding: 14px 24px 20px;
   position: relative;
   overflow: hidden;
-  container-type: inline-size;
+  container-type: size;
+}
+
+.paged-body > .markdown-body img {
+  max-height: max(1px, calc(100cqh - 2em));
+  object-fit: contain;
 }
 
 .paged-mode .full-editor,
-.paged-mode .markdown-body {
+.paged-body > .markdown-body {
   display: block !important;
   box-sizing: border-box !important;
   height: 100% !important;
@@ -1944,7 +2037,7 @@ input[type="color"] {
 }
 
 .paged-mode .full-editor::-webkit-scrollbar,
-.paged-mode .markdown-body::-webkit-scrollbar {
+.paged-body > .markdown-body::-webkit-scrollbar {
   display: none !important;
 }
 

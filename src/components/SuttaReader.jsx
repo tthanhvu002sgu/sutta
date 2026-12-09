@@ -1,5 +1,5 @@
-import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { memo, useState, useRef, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import DOMPurify from 'dompurify';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
@@ -619,11 +619,63 @@ const summaryBlocks = {
   },
 };
 
-const MarkdownSummary = memo(function MarkdownSummary({ content }) {
+function readSummaryImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+const MarkdownSummary = memo(function MarkdownSummary({ content, images }) {
   const ref = useRef(null);
   useMermaidReader(ref);
-  return <div ref={ref}><ReactMarkdown components={summaryBlocks} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
+
+  const resolveUrl = (url, attribute, node) => {
+    if (node.tagName === 'img' && attribute === 'src' && url.startsWith('sutta-image:')) {
+      const source = images?.[url];
+      if (typeof source !== 'string' || !/^data:image\/[\w.+-]+;base64,/i.test(source)) return '';
+      node.properties['data-summary-image'] = url;
+      return source;
+    }
+    return defaultUrlTransform(url);
+  };
+
+  return <div ref={ref}><ReactMarkdown components={summaryBlocks} urlTransform={resolveUrl} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
 });
+
+function SummaryEditPreview({ content, images, pastedImage }) {
+  const previewRef = useRef(null);
+  const revealedImageRef = useRef(null);
+  const deferredContent = useDeferredValue(content);
+  const source = images[pastedImage];
+
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!source || revealedImageRef.current === pastedImage) return;
+    const image = preview.querySelector(`img[data-summary-image="${CSS.escape(pastedImage)}"]`);
+    if (!image) return;
+
+    const reveal = () => {
+      const top = image.getBoundingClientRect().top - preview.getBoundingClientRect().top;
+      preview.scrollTop += top - 12;
+      revealedImageRef.current = pastedImage;
+    };
+    if (image.complete) {
+      reveal();
+    } else {
+      image.addEventListener('load', reveal, { once: true });
+      return () => image.removeEventListener('load', reveal);
+    }
+  }, [deferredContent, pastedImage, source]);
+
+  return (
+    <section ref={previewRef} className="summary-edit-preview markdown-body" aria-label="Xem trước bản giải thích" tabIndex={0}>
+      <MarkdownSummary content={deferredContent} images={images} />
+    </section>
+  );
+}
 
 function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId }) {
   const barRef = useRef(null);
@@ -710,6 +762,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   const currentPageRef = useRef(1);
 
   const [localSummary, setLocalSummary] = useState(sutta.summaryContent || '');
+  const [pastedImage, setPastedImage] = useState(null);
   const [prevSuttaId, setPrevSuttaId] = useState(sutta.id);
   const [prevSummaryProp, setPrevSummaryProp] = useState(sutta.summaryContent);
   const [isTypingSummary, setIsTypingSummary] = useState(false);
@@ -718,6 +771,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   if (prevSuttaId !== sutta.id) {
     setPrevSuttaId(sutta.id);
     setLocalSummary(sutta.summaryContent || '');
+    setPastedImage(null);
     setIsTypingSummary(false);
     setPrevSummaryProp(sutta.summaryContent);
   } else if (prevSummaryProp !== sutta.summaryContent) {
@@ -743,10 +797,56 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     }, 800);
   };
 
-  const handleSummaryBlur = () => {
+  const handleSummaryBlur = (event) => {
     setIsTypingSummary(false);
     if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
-    updateSutta(sutta.id, { summaryContent: localSummary });
+    updateSutta(sutta.id, { summaryContent: event.currentTarget.value });
+  };
+
+  const handleSummaryPaste = async (event) => {
+    const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
+    if (!files.length) return;
+    event.preventDefault();
+
+    const editor = event.currentTarget;
+    const originalText = editor.value;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    try {
+      const images = await Promise.all(files.map(async file => {
+        const id = crypto.randomUUID();
+        return [`sutta-image:${id}`, await readSummaryImage(file)];
+      }));
+      const markdown = images.map(([url]) => `![Ảnh dán](${url})`).join('\n\n');
+      const insert = (text, from, to) => (
+        `${text.slice(0, from)}${from ? '\n\n' : ''}${markdown}${to < text.length ? '\n\n' : ''}${text.slice(to)}`
+      );
+
+      let editedText;
+      if (editor.isConnected) {
+        const text = editor.value;
+        const from = text === originalText ? start : editor.selectionStart;
+        const to = text === originalText ? end : editor.selectionEnd;
+        editedText = insert(text, from, to);
+        const caret = from + (from ? 2 : 0) + markdown.length;
+        editor.value = editedText;
+        editor.setSelectionRange(caret, caret);
+        setLocalSummary(editedText);
+        setPastedImage(images[0][0]);
+        if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
+      }
+
+      updateSutta(sutta.id, current => {
+        const text = current.summaryContent || '';
+        const position = text === originalText ? start : text.length;
+        return {
+          summaryContent: editedText ?? insert(text, position, text === originalText ? end : position),
+          summaryImages: { ...current.summaryImages, ...Object.fromEntries(images) },
+        };
+      });
+    } catch {
+      showToast('Không thể dán ảnh từ bộ nhớ tạm.');
+    }
   };
 
   const handleUpdateSummaryFromReplace = useCallback((newSummary) => {
@@ -878,7 +978,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   );
 
   const getActiveColumnContainer = useCallback(() => {
-    return document.querySelector('.paged-mode .full-editor') || document.querySelector('.paged-mode .markdown-body');
+    return document.querySelector('.paged-mode .full-editor') || document.querySelector('.paged-body > .markdown-body');
   }, []);
 
   // Calculate pagination in Paged mode (layout-thrashing free)
@@ -930,6 +1030,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
 
     const el = getActiveColumnContainer();
     el?.addEventListener('diagram-layout', updateCalculations);
+    el?.addEventListener('load', updateCalculations, true);
     let observer;
     if (el && window.ResizeObserver) {
       observer = new ResizeObserver(updateCalculations);
@@ -946,6 +1047,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     return () => {
       window.removeEventListener('resize', updateCalculations);
       el?.removeEventListener('diagram-layout', updateCalculations);
+      el?.removeEventListener('load', updateCalculations, true);
       if (observer) observer.disconnect();
       cancelAnimationFrame(rafId);
       clearTimeout(timer);
@@ -955,7 +1057,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
 
   // Wheel events in Paged mode (ref-based to avoid recreation on every page)
   useEffect(() => {
-    if (!isPagedMode || !pagedWrapperRef.current) return;
+    if (!isPagedMode || !pagedWrapperRef.current || (showSummary && isEditingSummary)) return;
     const wrapper = pagedWrapperRef.current;
 
     let wheelTimeout = null;
@@ -981,11 +1083,11 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
       wrapper.removeEventListener('wheel', handleWheel);
       if (wheelTimeout) clearTimeout(wheelTimeout);
     };
-  }, [isPagedMode, goToPage]);
+  }, [isPagedMode, goToPage, showSummary, isEditingSummary]);
 
   // Keyboard navigation in Paged mode
   useEffect(() => {
-    if (!isPagedMode) return;
+    if (!isPagedMode || (showSummary && isEditingSummary)) return;
 
     const handleKeyDown = (e) => {
       const active = document.activeElement;
@@ -1010,7 +1112,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPagedMode, goToPage]);
+  }, [isPagedMode, goToPage, showSummary, isEditingSummary]);
 
   // Touch events in Paged mode
   const handleTouchStart = (e) => {
@@ -1361,20 +1463,26 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   const renderTextOrSummary = () => (
     showSummary ? (
       isEditingSummary ? (
-        <textarea
-          className="form-textarea"
-          spellCheck={false}
-          style={{ width: '100%', height: isPagedMode ? '100%' : '400px', minHeight: isPagedMode ? 0 : '400px', padding: 16, fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6, border: 'none', background: 'transparent', resize: isPagedMode ? 'none' : 'vertical' }}
-          placeholder="Dán bản giải thích hoặc tóm tắt vào đây. Hỗ trợ Markdown và sơ đồ trong khối ```mermaid."
-          value={localSummary}
-          onChange={handleSummaryChange}
-          onBlur={handleSummaryBlur}
-          autoFocus
-        />
+        <div className="summary-editor">
+          <textarea
+            key={sutta.id}
+            className="form-textarea summary-editor-input"
+            spellCheck={false}
+            placeholder="Dán văn bản hoặc ảnh vào đây. Hỗ trợ Markdown và sơ đồ Mermaid."
+            value={localSummary}
+            onChange={handleSummaryChange}
+            onPaste={handleSummaryPaste}
+            onBlur={handleSummaryBlur}
+            autoFocus
+          />
+          {sutta.summaryImages && localSummary.includes('sutta-image:') && (
+            <SummaryEditPreview content={localSummary} images={sutta.summaryImages} pastedImage={pastedImage} />
+          )}
+        </div>
       ) : (
         <div className="markdown-body" style={{ fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6 }}>
           {sutta.summaryContent ? (
-            <MarkdownSummary content={sutta.summaryContent} />
+            <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} />
           ) : (
             <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
               Chưa có nội dung. Bấm "Sửa" để dán bản giải thích vào đây.
