@@ -9,6 +9,9 @@ import { get as getStore, set as setStore, del as delStore } from 'idb-keyval';
 import { useApp } from '../context/AppContext';
 import { renderMarkdownInHtml } from '../utils/markdownHtml';
 import { useMermaidReader } from '../utils/mermaidReader';
+import { migrateSuttaToHtml, readerHtml } from '../utils/readerHtml';
+import { createTextIndex, locatePassage } from '../utils/passages';
+import { SavePassage } from './PassageLibrary';
 import PodcastPlayer from './PodcastPlayer';
 import {
   IconHeadphones,
@@ -20,47 +23,6 @@ import {
   IconChevronLeft,
   IconChevronRight,
 } from './Icons';
-
-function migrateText(text, annotations, blockId) {
-  if (!text) return '';
-  if (text.includes('<mark')) return text;
-
-  const tokens = [];
-  const re = /(\S+)/g;
-  let lastIndex = 0;
-  let m;
-  let wordIdx = 0;
-  while ((m = re.exec(text)) !== null) {
-    if (m.index > lastIndex) {
-      tokens.push(text.slice(lastIndex, m.index));
-    }
-    const tokenKey = `${blockId}-${wordIdx}`;
-    if (annotations && annotations[tokenKey]) {
-      tokens.push(`<mark data-annotation-id="${tokenKey}" class="annotated">${m[0]}</mark>`);
-    } else {
-      tokens.push(m[0]);
-    }
-    wordIdx++;
-    lastIndex = re.lastIndex;
-  }
-  if (lastIndex < text.length) {
-    tokens.push(text.slice(lastIndex));
-  }
-  return tokens.join('');
-}
-
-function migrateSuttaToHtml(sutta) {
-  if (sutta.htmlContent) return sutta.htmlContent;
-  let html = '';
-  sutta.content?.forEach(section => {
-    if (section.heading) html += `<h2>${section.heading}</h2>`;
-    section.blocks?.forEach(block => {
-      const pText = migrateText(block.text, sutta.annotations, block.id);
-      html += `<p class="sutta-paragraph">${pText}</p>`;
-    });
-  });
-  return html || '<p class="sutta-paragraph"><br/></p>';
-}
 
 function AnnotationPopup({ annotationId, initialWord, isStandalone, suttaId, onClose, onRemoveMark }) {
   const { addAnnotation, removeAnnotation, activeSutta } = useApp();
@@ -358,11 +320,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
     if (lastRenderKeyRef.current !== renderKey) {
       lastRenderKeyRef.current = renderKey;
       ref.current.dataset.suttaId = sutta.id;
-      const rawHtml = migrateSuttaToHtml(sutta);
-      const displayHtml = markdownEnabled ? renderMarkdownInHtml(rawHtml) : rawHtml;
-      ref.current.innerHTML = sutta.apiFormat
-        ? DOMPurify.sanitize(displayHtml, { USE_PROFILES: { html: true }, ADD_ATTR: ['target'], FORBID_ATTR: ['style'] })
-        : displayHtml;
+      ref.current.innerHTML = readerHtml(sutta, markdownEnabled);
       lastRenderedHtmlRef.current = ref.current.innerHTML;
     }
   }, [sutta, markdownEnabled]);
@@ -585,6 +543,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
         }}
         style={{ cursor: annotationMode ? 'crosshair' : 'text', minHeight: '300px', outline: 'none' }}
       />
+      {!annotationMode && !resizingMark && <SavePassage editorRef={ref} sutta={sutta} />}
       {resizingMark && (
         <div style={{
           position: 'fixed',
@@ -731,8 +690,8 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 }
 
 
-export default function SuttaReader({ sutta }) {
-  const { annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
+export default function SuttaReader({ sutta, passageTarget, finishJump }) {
+  const { showToast, annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
@@ -1123,11 +1082,12 @@ export default function SuttaReader({ sutta }) {
     }
   }, [autoScroll, autoScrollSpeed, isPagedMode, totalPages, setAutoScroll, getActiveColumnContainer, goToPage]);
 
+  const restoreTimer = useRef(null);
   // Restore scroll position when loading/switching sutta
   useEffect(() => {
     const savedScroll = sutta.scrollPosition || 0;
 
-    const timer = setTimeout(() => {
+    restoreTimer.current = setTimeout(() => {
       const el = getActiveColumnContainer();
       if (isPagedMode && el) {
         el.scrollLeft = savedScroll;
@@ -1137,9 +1097,53 @@ export default function SuttaReader({ sutta }) {
       }
     }, 150);
 
-    return () => clearTimeout(timer);
+    return () => clearTimeout(restoreTimer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sutta.id, isPagedMode, calculatePagination, getActiveColumnContainer]);
+
+  useEffect(() => {
+    if (passageTarget?.suttaId !== sutta.id || showSummary) return;
+    clearTimeout(restoreTimer.current);
+    const editor = (isPagedMode ? pagedWrapperRef : scrollAreaRef).current?.querySelector('.full-editor');
+    const range = editor && locatePassage(createTextIndex(editor), passageTarget.passage);
+    if (!range) {
+      showToast('Nội dung bài đã thay đổi. Không tìm thấy vị trí trích đoạn.');
+      finishJump();
+      return;
+    }
+
+    function alignPassage() {
+      const rect = range.getClientRects()[0];
+      if (!rect) return;
+      if (isPagedMode) {
+        const width = editor.clientWidth + 40;
+        const targetLeft = Math.floor((rect.left - editor.getBoundingClientRect().left + editor.scrollLeft) / width) * width;
+        editor.scrollTo({ left: targetLeft, behavior: 'instant' });
+        calculatePagination();
+        savePosition(sutta.id, editor.scrollLeft);
+      } else {
+        const area = scrollAreaRef.current;
+        area.scrollTop += rect.top - area.getBoundingClientRect().top - area.clientHeight / 3;
+      }
+    }
+
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    // Keep the selected passage visible while fonts load and the reader resizes.
+    const observer = new ResizeObserver(alignPassage);
+    observer.observe(editor);
+    const frame = requestAnimationFrame(alignPassage);
+    document.fonts?.addEventListener('loadingdone', alignPassage);
+    const events = ['pointerdown', 'wheel', 'keydown'];
+    events.forEach(type => window.addEventListener(type, finishJump, { capture: true, once: true }));
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      document.fonts?.removeEventListener('loadingdone', alignPassage);
+      events.forEach(type => window.removeEventListener(type, finishJump, true));
+    };
+  }, [passageTarget, sutta.id, showSummary, isPagedMode, calculatePagination, finishJump, savePosition, showToast]);
 
   // Scroll handler for auto-bookmarking in Scroll Mode
   const handleScroll = useCallback(() => {

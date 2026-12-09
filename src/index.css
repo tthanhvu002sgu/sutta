@@ -2177,3 +2177,23 @@ input[type="color"] {
     scroll-behavior: auto !important;
   }
 }
+
+.passage-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: 80dvh;
+  margin: auto;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+.passage-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.passage-dialog header, .passage-dialog footer { display: flex; align-items: center; gap: .5rem; }
+.passage-dialog header { justify-content: space-between; margin-bottom: 1rem; }
+.passage-dialog h2 { margin: 0; font-size: 1.15rem; }
+.passage-dialog article { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 1rem; }
+.passage-dialog p, .passage-dialog blockquote { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: .65rem 0; }
+.passage-dialog label { display: grid; gap: .4rem; margin-bottom: .8rem; }
+.passage-dialog small { display: block; color: var(--text-muted); margin-bottom: .5rem; }
+.save-passage { position: fixed; z-index: 1100; bottom: max(4rem, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }

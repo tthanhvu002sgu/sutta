@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { AppProvider, useApp } from './context/AppContext';
+import PassageLibrary from './components/PassageLibrary';
 import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
 import Settings from './components/Settings';
@@ -30,7 +31,19 @@ import {
 } from './components/Icons';
 
 function AppShell() {
-  const { activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
+  const { setActiveSuttaId, setView, activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
+  const [libraryMode, setLibraryMode] = useState(null);
+  const [passageTarget, setPassageTarget] = useState(null);
+  const finishJump = useCallback(() => setPassageTarget(null), []);
+  function openPassage(suttaId, passage) {
+    setLibraryMode(null);
+    setMobileSidebarOpen(false);
+    setAutoScroll(false);
+    setActiveSuttaId(suttaId);
+    setShowSummary(false);
+    setView('reader');
+    setPassageTarget({ suttaId, passage });
+  }
   const [showUpload, setShowUpload] = useState(false);
   const [rightSidebarWidth, setRightSidebarWidth] = useState(300);
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -60,7 +73,7 @@ function AppShell() {
     } else {
       setShowExportMenu(false);
     }
-  }, [showExportMenu]);
+  }, [showExportMenu, setShowExportMenu, setExportMenuPos]);
 
   useEffect(() => {
     if (!showExportMenu) return;
@@ -398,7 +411,8 @@ function AppShell() {
         </div>
       )}
 
-      <Sidebar onUpload={() => { setShowUpload(true); setMobileSidebarOpen(false); }} mobileOpen={mobileSidebarOpen} onCloseMobile={() => setMobileSidebarOpen(false)} />
+      {libraryMode && <PassageLibrary mode={libraryMode} close={() => setLibraryMode(null)} open={openPassage} />}
+      <Sidebar onLibrary={setLibraryMode} onUpload={() => { setShowUpload(true); setMobileSidebarOpen(false); }} mobileOpen={mobileSidebarOpen} onCloseMobile={() => setMobileSidebarOpen(false)} />
 
       <div className="main">
         {/* Top bar */}
@@ -674,7 +688,7 @@ function AppShell() {
         {view === 'settings' ? (
           <Settings />
         ) : activeSutta ? (
-          <SuttaReader sutta={activeSutta} />
+          <SuttaReader sutta={activeSutta} passageTarget={passageTarget} finishJump={finishJump} />
         ) : (
           <div className="empty-state">
             <div className="empty-state-icon"><IconDharma size={44} /></div>

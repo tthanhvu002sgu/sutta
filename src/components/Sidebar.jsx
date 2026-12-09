@@ -17,7 +17,7 @@ function creationTime(sutta) {
   return Number.isNaN(time) ? -Infinity : time;
 }
 
-function Sidebar({ onUpload, mobileOpen, onCloseMobile }) {
+function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
   const { suttas, activeSuttaId, setActiveSuttaId, deleteSutta, setView, view, settings, updateSetting } = useApp();
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState(false);
@@ -81,6 +81,8 @@ function Sidebar({ onUpload, mobileOpen, onCloseMobile }) {
             <IconPlus size={14} />
             <span>Thêm kinh mới</span>
           </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => onLibrary('search')}>Tìm câu toàn thư viện</button>
+          <button className="btn btn-sm btn-ghost" onClick={() => onLibrary('notebook')}>Sổ tay trích đoạn</button>
           <label className="sidebar-sort">
             <span>Sắp xếp</span>
             <select
