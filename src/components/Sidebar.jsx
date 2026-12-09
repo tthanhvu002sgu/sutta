@@ -6,6 +6,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconSearch,
+  IconNotes,
   IconPlus,
   IconSettings,
 } from './Icons';
@@ -72,7 +73,19 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
               placeholder="Tìm bài kinh..."
               value={search}
               onChange={e => setSearch(e.target.value)}
+              aria-label="Tìm bài kinh"
             />
+            {search && (
+              <button
+                type="button"
+                className="sidebar-search-clear"
+                onClick={() => setSearch('')}
+                title="Xóa tìm kiếm"
+                aria-label="Xóa tìm kiếm"
+              >
+                <IconClose size={12} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -81,19 +94,42 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
             <IconPlus size={14} />
             <span>Thêm kinh mới</span>
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => onLibrary('search')}>Tìm câu toàn thư viện</button>
-          <button className="btn btn-sm btn-ghost" onClick={() => onLibrary('notebook')}>Sổ tay trích đoạn</button>
-          <label className="sidebar-sort">
-            <span>Sắp xếp</span>
-            <select
-              className="select-input"
-              value={sortOrder}
-              onChange={e => updateSetting('librarySortOrder', e.target.value)}
+          <div className="sidebar-tools" role="group" aria-label="Công cụ thư viện">
+            <button
+              type="button"
+              className="sidebar-tool-btn"
+              onClick={() => { onLibrary('search'); if (onCloseMobile) onCloseMobile(); }}
+              title="Tìm câu toàn thư viện"
             >
-              <option value="newest">Ngày tạo (mới nhất)</option>
-              <option value="title">Tên bài kinh (A–Z)</option>
-            </select>
-          </label>
+              <IconSearch size={13} />
+              <span>Tìm câu</span>
+            </button>
+            <button
+              type="button"
+              className="sidebar-tool-btn"
+              onClick={() => { onLibrary('notebook'); if (onCloseMobile) onCloseMobile(); }}
+              title="Sổ tay trích đoạn"
+            >
+              <IconNotes size={13} />
+              <span>Sổ tay</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="sidebar-list-header">
+          <span className="sidebar-list-count">
+            Kinh điển <span className="sidebar-list-num">({visibleSuttas.length})</span>
+          </span>
+          <select
+            className="sidebar-sort-select"
+            value={sortOrder}
+            onChange={e => updateSetting('librarySortOrder', e.target.value)}
+            aria-label="Sắp xếp danh sách kinh"
+            title="Sắp xếp danh sách kinh"
+          >
+            <option value="newest">Mới nhất</option>
+            <option value="title">Tên A–Z</option>
+          </select>
         </div>
 
         <nav className="sidebar-list" aria-label="Danh sách kinh điển">
