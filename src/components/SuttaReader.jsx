@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
+import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import DOMPurify from 'dompurify';
 import remarkMath from 'remark-math';
@@ -11,7 +11,9 @@ import { renderMarkdownInHtml } from '../utils/markdownHtml';
 import { useMermaidReader } from '../utils/mermaidReader';
 import { migrateSuttaToHtml, readerHtml } from '../utils/readerHtml';
 import { createTextIndex, locatePassage } from '../utils/passages';
+import { getSummaryImageSource, insertSummaryImages } from '../utils/summaryImages';
 import { SavePassage } from './PassageLibrary';
+import SummaryEditor from './SummaryEditor';
 import PodcastPlayer from './PodcastPlayer';
 import {
   IconHeadphones,
@@ -619,63 +621,19 @@ const summaryBlocks = {
   },
 };
 
-function readSummaryImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
 const MarkdownSummary = memo(function MarkdownSummary({ content, images }) {
   const ref = useRef(null);
   useMermaidReader(ref);
 
   const resolveUrl = (url, attribute, node) => {
     if (node.tagName === 'img' && attribute === 'src' && url.startsWith('sutta-image:')) {
-      const source = images?.[url];
-      if (typeof source !== 'string' || !/^data:image\/[\w.+-]+;base64,/i.test(source)) return '';
-      node.properties['data-summary-image'] = url;
-      return source;
+      return getSummaryImageSource(images, url);
     }
     return defaultUrlTransform(url);
   };
 
   return <div ref={ref}><ReactMarkdown components={summaryBlocks} urlTransform={resolveUrl} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
 });
-
-function SummaryEditPreview({ content, images, pastedImage }) {
-  const previewRef = useRef(null);
-  const revealedImageRef = useRef(null);
-  const deferredContent = useDeferredValue(content);
-  const source = images[pastedImage];
-
-  useEffect(() => {
-    const preview = previewRef.current;
-    if (!source || revealedImageRef.current === pastedImage) return;
-    const image = preview.querySelector(`img[data-summary-image="${CSS.escape(pastedImage)}"]`);
-    if (!image) return;
-
-    const reveal = () => {
-      const top = image.getBoundingClientRect().top - preview.getBoundingClientRect().top;
-      preview.scrollTop += top - 12;
-      revealedImageRef.current = pastedImage;
-    };
-    if (image.complete) {
-      reveal();
-    } else {
-      image.addEventListener('load', reveal, { once: true });
-      return () => image.removeEventListener('load', reveal);
-    }
-  }, [deferredContent, pastedImage, source]);
-
-  return (
-    <section ref={previewRef} className="summary-edit-preview markdown-body" aria-label="Xem trước bản giải thích" tabIndex={0}>
-      <MarkdownSummary content={deferredContent} images={images} />
-    </section>
-  );
-}
 
 function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId }) {
   const barRef = useRef(null);
@@ -762,7 +720,6 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   const currentPageRef = useRef(1);
 
   const [localSummary, setLocalSummary] = useState(sutta.summaryContent || '');
-  const [pastedImage, setPastedImage] = useState(null);
   const [prevSuttaId, setPrevSuttaId] = useState(sutta.id);
   const [prevSummaryProp, setPrevSummaryProp] = useState(sutta.summaryContent);
   const [isTypingSummary, setIsTypingSummary] = useState(false);
@@ -771,7 +728,6 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   if (prevSuttaId !== sutta.id) {
     setPrevSuttaId(sutta.id);
     setLocalSummary(sutta.summaryContent || '');
-    setPastedImage(null);
     setIsTypingSummary(false);
     setPrevSummaryProp(sutta.summaryContent);
   } else if (prevSummaryProp !== sutta.summaryContent) {
@@ -787,71 +743,42 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     };
   }, []);
 
-  const handleSummaryChange = (e) => {
-    const val = e.target.value;
+  const handleSummaryChange = (value, addedImages) => {
     setIsTypingSummary(true);
-    setLocalSummary(val);
+    setLocalSummary(value);
     if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
-    summaryDebounceRef.current = setTimeout(() => {
-      updateSutta(sutta.id, { summaryContent: val });
-    }, 800);
+    if (addedImages) {
+      updateSutta(sutta.id, current => ({
+        summaryContent: value,
+        summaryImages: { ...current.summaryImages, ...addedImages },
+      }));
+    } else {
+      summaryDebounceRef.current = setTimeout(() => updateSutta(sutta.id, { summaryContent: value }), 800);
+    }
   };
 
-  const handleSummaryBlur = (event) => {
+  const handleSummaryBlur = (value) => {
     setIsTypingSummary(false);
     if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
-    updateSutta(sutta.id, { summaryContent: event.currentTarget.value });
+    updateSutta(sutta.id, { summaryContent: value });
   };
 
-  const handleSummaryPaste = async (event) => {
-    const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
-    if (!files.length) return;
-    event.preventDefault();
-
-    const editor = event.currentTarget;
-    const originalText = editor.value;
-    const start = editor.selectionStart;
-    const end = editor.selectionEnd;
-    try {
-      const images = await Promise.all(files.map(async file => {
-        const id = crypto.randomUUID();
-        return [`sutta-image:${id}`, await readSummaryImage(file)];
-      }));
-      const markdown = images.map(([url]) => `![Ảnh dán](${url})`).join('\n\n');
-      const insert = (text, from, to) => (
-        `${text.slice(0, from)}${from ? '\n\n' : ''}${markdown}${to < text.length ? '\n\n' : ''}${text.slice(to)}`
-      );
-
-      let editedText;
-      if (editor.isConnected) {
-        const text = editor.value;
-        const from = text === originalText ? start : editor.selectionStart;
-        const to = text === originalText ? end : editor.selectionEnd;
-        editedText = insert(text, from, to);
-        const caret = from + (from ? 2 : 0) + markdown.length;
-        editor.value = editedText;
-        editor.setSelectionRange(caret, caret);
-        setLocalSummary(editedText);
-        setPastedImage(images[0][0]);
-        if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
-      }
-
-      updateSutta(sutta.id, current => {
-        const text = current.summaryContent || '';
-        const position = text === originalText ? start : text.length;
-        return {
-          summaryContent: editedText ?? insert(text, position, text === originalText ? end : position),
-          summaryImages: { ...current.summaryImages, ...Object.fromEntries(images) },
-        };
-      });
-    } catch {
-      showToast('Không thể dán ảnh từ bộ nhớ tạm.');
-    }
+  const handleDetachedSummaryPaste = (editedText, location, images) => {
+    updateSutta(sutta.id, current => {
+      const text = current.summaryContent || '';
+      const { from, to } = text === editedText ? location : { from: text.length, to: text.length };
+      const insert = insertSummaryImages(text, { from, to }, images);
+      return {
+        summaryContent: `${text.slice(0, from)}${insert}${text.slice(to)}`,
+        summaryImages: { ...current.summaryImages, ...images },
+      };
+    });
   };
 
   const handleUpdateSummaryFromReplace = useCallback((newSummary) => {
     setIsTypingSummary(false);
     setLocalSummary(newSummary);
+    if (summaryDebounceRef.current) clearTimeout(summaryDebounceRef.current);
     updateSutta(sutta.id, { summaryContent: newSummary });
   }, [sutta.id, updateSutta]);
 
@@ -1463,22 +1390,15 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   const renderTextOrSummary = () => (
     showSummary ? (
       isEditingSummary ? (
-        <div className="summary-editor">
-          <textarea
-            key={sutta.id}
-            className="form-textarea summary-editor-input"
-            spellCheck={false}
-            placeholder="Dán văn bản hoặc ảnh vào đây. Hỗ trợ Markdown và sơ đồ Mermaid."
-            value={localSummary}
-            onChange={handleSummaryChange}
-            onPaste={handleSummaryPaste}
-            onBlur={handleSummaryBlur}
-            autoFocus
-          />
-          {sutta.summaryImages && localSummary.includes('sutta-image:') && (
-            <SummaryEditPreview content={localSummary} images={sutta.summaryImages} pastedImage={pastedImage} />
-          )}
-        </div>
+        <SummaryEditor
+          key={sutta.id}
+          value={localSummary}
+          images={sutta.summaryImages}
+          onChange={handleSummaryChange}
+          onBlur={handleSummaryBlur}
+          onDetachedPaste={handleDetachedSummaryPaste}
+          onPasteError={() => showToast('Không thể dán ảnh từ bộ nhớ tạm.')}
+        />
       ) : (
         <div className="markdown-body" style={{ fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6 }}>
           {sutta.summaryContent ? (

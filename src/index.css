@@ -1068,85 +1068,41 @@ html, body, #root {
 }
 
 .summary-editor {
-  display: grid;
-  align-items: stretch;
-}
-
-.summary-editor:has(.summary-edit-preview) {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.summary-editor .summary-editor-input {
   height: 400px;
-  min-height: 0;
-  padding: 16px;
-  border: none;
-  background: transparent;
-  font-family: var(--font-family);
+  min-height: 160px;
+  overflow: hidden;
+  resize: vertical;
   font-size: var(--font-size);
 }
 
-.summary-editor:has(.summary-edit-preview) .summary-editor-input {
-  resize: none;
+.summary-editor .cm-editor {
+  height: 100%;
 }
 
-.summary-edit-preview {
-  min-height: 0;
-  max-height: 400px;
+.summary-editor .cm-scroller {
+  font-family: var(--font-family);
+  line-height: var(--line-height, 1.6);
   overflow: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg2);
 }
 
-.summary-edit-preview img {
-  max-height: 320px;
-  object-fit: contain;
+.summary-editor .cm-content {
+  padding: 16px;
+}
+
+.summary-editor .cm-focused {
+  outline: none;
+}
+
+.summary-editor-image {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
 }
 
 .paged-mode .summary-editor {
   height: 100%;
-  grid-template-rows: minmax(0, 1fr);
-}
-
-.paged-mode .summary-editor .summary-editor-input {
-  height: 100%;
+  min-height: 0;
   resize: none;
-}
-
-.paged-mode .summary-edit-preview {
-  max-height: none;
-}
-
-@media (max-width: 768px) {
-  .summary-editor:has(.summary-edit-preview) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .summary-editor:has(.summary-edit-preview) .summary-editor-input {
-    height: 240px;
-  }
-
-  .summary-edit-preview {
-    order: -1;
-    max-height: 160px;
-  }
-
-  .summary-edit-preview img {
-    max-height: 128px;
-  }
-
-  .paged-mode .summary-editor:has(.summary-edit-preview) {
-    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
-  }
-
-  .paged-mode .summary-editor:has(.summary-edit-preview) .summary-editor-input {
-    height: 100%;
-  }
 }
 
 /* Body Typography & Markdown Support in FullEditor and MarkdownBody */
