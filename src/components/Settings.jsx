@@ -15,11 +15,12 @@ const FONTS = ['Lora', 'Times New Roman', 'Google Sans'];
 const CLOUD_STATUS = {
   loading: 'Đang tải thư viện…',
   pending: 'Đang chờ đồng bộ…',
+  checking: 'Đang kiểm tra thư viện trên máy chủ…',
   saving: 'Đang lưu thay đổi…',
   synced: 'Đã đồng bộ với tài khoản Google.',
   offline: 'Chưa kết nối được. Ứng dụng sẽ thử lại khi có mạng.',
   conflict: 'Hai thiết bị đã sửa cùng dữ liệu. Chọn bản cần giữ ở những mục bị trùng.',
-  limit: 'Thư viện vượt quá 4 MiB. Thay đổi hiện vẫn ở trình duyệt này.',
+  limit: 'Thư viện vượt quá 24 MiB. Thay đổi hiện vẫn ở trình duyệt này.',
   'device-error': 'Trình duyệt chưa ghi được bản lưu trên máy.',
 };
 
@@ -418,7 +419,7 @@ export default function Settings() {
                     <button className="btn btn-sm" onClick={() => resolveLibrary('remote')}>Giữ bản trên đám mây</button>
                   </>
                 ) : (
-                  <button className="btn btn-sm" onClick={syncLibrary} disabled={cloudStatus === 'saving'}>Đồng bộ ngay</button>
+                  <button className="btn btn-sm" onClick={syncLibrary} disabled={['checking', 'saving'].includes(cloudStatus)}>Đồng bộ ngay</button>
                 )}
                 <button className="btn btn-sm" onClick={signOut}>Đăng xuất</button>
               </div>

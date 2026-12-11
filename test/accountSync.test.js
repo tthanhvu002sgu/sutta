@@ -27,10 +27,12 @@ function mockRedis(fixture) {
     } else if (name === 'DEL') {
       result = Number(contents.delete(key));
     } else if (name === 'EVAL') {
-      const [, redisKey, revision, value] = args;
+      const [count, redisKey] = args;
+      const [revision, value] = args.slice(1 + count);
       const current = JSON.parse(contents.get(redisKey) || 'null');
       result = Number((current?.revision || 0) === revision);
-      if (result) contents.set(redisKey, value);
+      if (result && args.slice(2, 1 + count).some(chunk => !contents.has(chunk))) result = -1;
+      if (result === 1) contents.set(redisKey, value);
     } else {
       throw new Error('Unexpected Redis command: ' + name);
     }
@@ -144,4 +146,26 @@ test('imports keep local and cloud edits, and concurrent independent changes mer
   assert.deepEqual(imported.documents.map(item => [item.id, item.title]), [
     ['a', 'local'], ['b', 'b'], ['copy', 'competing (bản nhập)'],
   ]);
+});
+
+test('a library larger than Redis request limits syncs on a second device and can be shrunk', async () => {
+  await withApi(async (request, signIn) => {
+    const first = await signIn(other);
+    const second = await signIn(other);
+    const summaryContent = 'Kinh 🪷 '.repeat(1_200_000);
+    const write = (headers, revision, documents) => request('/api/me/library', {
+      method: 'PUT',
+      headers: { ...headers, 'Content-Type': 'application/json', 'If-Match': `"${revision}"` },
+      body: JSON.stringify({ ...emptyLibrary, documents }),
+    });
+    assert.ok(Buffer.byteLength(summaryContent) > 10_000_000);
+    const saved = await write(first, 0, [{ ...doc('large'), summaryContent }]);
+    assert.equal(saved.status, 200);
+    const received = await (await request('/api/me/library', { headers: second })).json();
+    assert.equal(received.library.documents[0].summaryContent, summaryContent);
+    assert.equal((await write(second, 0, [doc('stale')])).status, 412);
+    assert.equal((await write(second, 1, [doc('small')])).status, 200);
+    const shrunk = await (await request('/api/me/library', { headers: first })).json();
+    assert.equal(shrunk.library.documents[0].id, 'small');
+  });
 });

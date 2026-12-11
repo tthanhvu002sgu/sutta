@@ -1,6 +1,6 @@
 export async function accountRequest(path, { account, method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(path, {
-    method, cache: 'no-store', signal: AbortSignal.timeout(12000),
+    method, cache: 'no-store', signal: AbortSignal.timeout(method === 'PUT' ? 45000 : 12000),
     headers: {
       ...headers,
       ...(account ? { 'X-Sutta-Account': account.id } : {}),

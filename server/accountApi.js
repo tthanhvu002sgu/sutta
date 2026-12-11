@@ -3,6 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { ApiError, hasBearerKey, json, readJson } from './suttaApi.js';
 import { BACKUP_KEY } from './backupApi.js';
 import { createRedisCommand } from './suttaStore.js';
+import { createAccountLibraryStore, MAX_LIBRARY_BYTES } from './accountLibraryStore.js';
 import { isSuttaBackup } from '../src/data/backupFormat.js';
 import { emptyLibrary, importLibrary, normalizeLibrary } from '../src/data/personalLibrary.js';
 
@@ -11,7 +12,6 @@ const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const FLOW_COOKIE = 'sutta-oauth';
 const SESSION_COOKIE = 'sutta-session';
 const OWNER_KEY = 'sutta:legacy-owner:v1';
-const MAX_LIBRARY_BYTES = 4 * 1024 ** 2;
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const randomToken = () => randomBytes(32).toString('base64url');
 const hash = value => createHash('sha256').update(value).digest('base64url');
@@ -19,13 +19,6 @@ const sessionKey = token => 'sutta:session:v1:' + hash(token);
 const flowKey = token => 'sutta:oauth:v1:' + hash(token);
 const libraryKey = subject => 'sutta:user-library:v1:' + hash(subject);
 const validToken = token => /^[\w-]{43}$/.test(token || '');
-const WRITE_LIBRARY = `
-local current = redis.call('GET', KEYS[1])
-local revision = current and cjson.decode(current).revision or 0
-if revision ~= tonumber(ARGV[1]) then return 0 end
-redis.call('SET', KEYS[1], ARGV[2])
-return 1
-`;
 
 function cookie(req, name) {
   return (req.headers.cookie || '').split(';').map(part => part.trim())
@@ -93,6 +86,7 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
   const secure = origin?.protocol === 'https:';
   const callback = origin && new URL('/api/auth/google/callback', origin).href;
   const command = redisUrl && redisToken ? createRedisCommand(redisUrl, redisToken) : null;
+  const store = createAccountLibraryStore(command);
   const enabled = Boolean(clientId && clientSecret && callback && command);
 
   const readSession = async token =>
@@ -108,12 +102,9 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
       await command('GET', OWNER_KEY) === account.id;
   }
 
-  async function saveLibrary(account, record, revision) {
-    return await command('EVAL', WRITE_LIBRARY, 1, libraryKey(account.id), revision, JSON.stringify(record)) === 1;
-  }
-
   async function readLibrary(account, owner) {
-    const current = JSON.parse(await command('GET', libraryKey(account.id))) ||
+    const key = libraryKey(account.id);
+    const current = await store.read(key) ||
       { revision: 0, library: emptyLibrary, legacyImported: false };
     if (!owner || current.legacyImported) return current;
     const backup = JSON.parse(await command('GET', BACKUP_KEY));
@@ -125,8 +116,8 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
       revision: current.revision + 1, legacyImported: true,
       library: { ...merged, preferences: current.library.preferences },
     };
-    if (await saveLibrary(account, next, current.revision)) return next;
-    return JSON.parse(await command('GET', libraryKey(account.id)));
+    if (await store.save(key, next, current.revision)) return next;
+    return store.read(key);
   }
 
   return async function handle(req, res) {
@@ -208,7 +199,7 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
         const ifMatch = req.headers['if-match'];
         if (!ifMatch) throw new ApiError(428, 'Thiếu phiên bản thư viện.');
         const next = { ...record, revision: record.revision + 1, library };
-        if (ifMatch !== `"${record.revision}"` || !await saveLibrary(account, next, record.revision)) {
+        if (ifMatch !== `"${record.revision}"` || !await store.save(libraryKey(account.id), next, record.revision)) {
           throw new ApiError(412, 'Thư viện đã thay đổi trên thiết bị khác.');
         }
         return json(res, 200, { revision: next.revision });

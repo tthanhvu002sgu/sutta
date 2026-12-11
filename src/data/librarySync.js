@@ -80,6 +80,7 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
     working = (async () => {
       try {
         if (pull && !pending()) {
+          report('checking');
           if (!processRemote(await getRemote())) return;
           await cache();
         }
