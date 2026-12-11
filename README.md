@@ -52,7 +52,7 @@ npm run preview
 - **Dữ liệu & Đồng bộ:**
   - Lưu trữ offline an toàn bằng IndexedDB.
   - Sao lưu & Khôi phục file JSON cục bộ.
-  - Đồng bộ đám mây hai chiều qua GitHub Gist cá nhân (Personal Access Token).
+  - Lưu và khôi phục thư viện qua GitHub Gist hoặc Upstash Redis. Có thể gửi cùng một bản sao lên cả hai nguồn.
   - Sao chép URL chia sẻ trực tiếp mang theo bài kinh và toàn bộ cấu hình hiển thị.
 - **Xuất bản:**
   - Xuất bài kinh ra định dạng HTML và Markdown đính kèm đầy đủ chú giải nội dòng và mục "📌 Chú giải chung" ở cuối tài liệu.
@@ -66,7 +66,7 @@ src/
 ├── assets/             # Assets, SVG icons
 ├── components/
 │   ├── PodcastPlayer.jsx   # Widget nghe audio podcast với timeline & speed controls
-│   ├── Settings.jsx        # Màn hình cấu hình kiểu chữ, giao diện, backup & đồng bộ Gist
+│   ├── Settings.jsx        # Cài đặt đọc, sao lưu và khôi phục thư viện
 │   ├── Sidebar.jsx         # Menu danh sách bài kinh, tìm kiếm kinh, thêm kinh & settings
 │   ├── SuttaReader.jsx     # Trình đọc kinh chính (Scroll / Paged, Tooltip, FullEditor, FindReplace)
 │   └── UploadModal.jsx     # Modal tải lên bài kinh mới từ file txt/md hoặc nhập trực tiếp
@@ -90,7 +90,7 @@ src/
 - `SuttaReader` (`src/components/SuttaReader.jsx`): Trình đọc kinh điển hỗ trợ 2 chế độ (Paged Mode / Scroll Mode), `FullEditor` contentEditable kèm cơ chế bắt vùng chọn mark, `AnnotationPopup`, `AnnotationTooltip`, `FindReplaceBar` (debounced & range-capped), và bộ đếm từ siêu tốc O(N).
 - `ReadingProgressBar` (`src/components/SuttaReader.jsx`): Component thanh tiến trình đọc tách biệt hoàn toàn khỏi state re-render của Reader, điều khiển GPU qua `transform: scaleX`.
 - `Sidebar` (`src/components/Sidebar.jsx`): Sidebar bên trái hiển thị danh sách bài kinh, tìm kiếm thời gian thực, thêm bài kinh và chuyển tới màn hình Cài đặt (được bọc `React.memo`).
-- `Settings` (`src/components/Settings.jsx`): Quản lý font, kích thước chữ, khoảng cách dòng/chữ, lề trang, màu sắc chú thích, kiểu hiển thị, backup/restore JSON và đồng bộ GitHub Gist.
+- `Settings` (`src/components/Settings.jsx`): Quản lý tùy chỉnh đọc, xuất/nhập JSON và sao lưu qua Gist hoặc Upstash.
 - `UploadModal` (`src/components/UploadModal.jsx`): Modal nhập bài kinh mới bằng cách kéo thả file hoặc nhập trực tiếp theo cú pháp Section/Paragraph, tự sinh `htmlContent` chuẩn tối ưu.
 - `PodcastPlayer` (`src/components/PodcastPlayer.jsx`): Trình phát audio nổi tích hợp lưu trữ offline qua IndexedDB.
 
@@ -156,5 +156,31 @@ If-Match: "1"
 ```
 
 - **Phát triển:** Đặt `SUTTA_API_KEY` trong `.env.local` rồi chạy `npm run dev`. API tại `http://localhost:5173/api/suttas` ghi vào `sutta-store.local`.
-- **Vercel:** Đặt `SUTTA_API_KEY`, `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` trong môi trường đích rồi triển khai lại. Cất khóa ở máy chủ và cung cấp khóa ghi cho ứng dụng hoặc trợ lý AI cần chỉnh sửa. [Vercel Functions](https://vercel.com/docs/functions) · [Upstash Redis REST API](https://upstash.com/docs/redis/features/restapi)
+- **Cloudflare Workers:** Khai báo `SUTTA_API_KEY`, `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` trong **Settings → Variables and Secrets** của Worker. Chạy `npm run build` và `npx wrangler deploy` để triển khai ứng dụng và API. [Cloudflare Worker Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) · [Upstash Redis REST API](https://upstash.com/docs/redis/features/restapi)
 - **Dữ liệu:** API khởi tạo từ hai bài mẫu. Trình đọc tải phiên bản API khi mở hoặc tải lại trang. Một bài đã sửa cục bộ được ưu tiên trên trình duyệt đó. Bài nhập riêng, chú thích cá nhân, âm thanh và cài đặt thuộc thư viện trình duyệt. Để đưa một bài cục bộ vào thư viện dùng chung, gửi phần nội dung muốn công bố qua `POST`.
+
+## 7. Sao lưu thư viện cá nhân
+
+Ứng dụng ghi thư viện vào IndexedDB trong lúc sử dụng. Các thao tác sao lưu đám mây nằm ở **Cài đặt → Dữ liệu & Đồng bộ**. Bản sao JSON gồm các bài trong thư viện hiện tại, cùng nội dung, tóm tắt, chú thích và vị trí đọc được ghi trong từng bài. Tệp âm thanh lưu ngoại tuyến và các cài đặt ứng dụng nằm ngoài bản sao.
+
+- **Gist:** Dùng GitHub Token và Gist ID hiện có. Bản sao vẫn lưu trong `sutta-backup.json`.
+- **Upstash Redis:** Cấu hình `SUTTA_BACKUP_KEY` bằng một khóa ngẫu nhiên riêng trong phần **Variables and Secrets** của Worker rồi triển khai. API dùng `UPSTASH_REDIS_REST_URL` và `UPSTASH_REDIS_REST_TOKEN` ở máy chủ. Nhập giá trị `SUTTA_BACKUP_KEY` vào ô **Khóa sao lưu Upstash** trên thiết bị cần truy cập bản sao.
+- **Phát triển:** Đặt ba biến trên trong `.env.local` trước khi chạy `npm run dev`. Dùng cơ sở dữ liệu thử nghiệm để tránh ghi đè bản sao đang sử dụng.
+- **Lưu và khôi phục:** Bấm **Lưu lên cả hai** để gửi bản sao và xem kết quả từng nguồn. Để khôi phục, chọn nguồn cần tải rồi xác nhận thay thế thư viện trên thiết bị. Gist và Upstash lưu bản sao độc lập. Mỗi cơ sở dữ liệu Upstash giữ một bản mới nhất, tối đa 4 MiB.
+
+## 8. Đăng nhập Google và thư viện cá nhân
+
+Cloudflare Worker xác thực Google OpenID Connect và lưu phiên cùng thư viện cá nhân trong Upstash. Mỗi tài khoản thấy bài đã nhập, chỉnh sửa, chú giải, tóm tắt, ảnh nhúng, vị trí đọc và cài đặt đọc của mình khi mở cùng URL trên thiết bị khác. Thay đổi được đồng bộ tự động. Nếu hai thiết bị cùng sửa một bài hoặc một tùy chỉnh, có thể chọn phiên bản trong **Cài đặt → Dữ liệu & Đồng bộ**. Dung lượng tải lên cho một thư viện là 4 MiB. Các tệp podcast lưu trong trình duyệt đã tải tệp.
+
+### Bật trên Cloudflare
+
+1. Tạo OAuth Client loại **Web application** trong Google Auth Platform. Đăng ký URL chuyển hướng gồm tên miền chính xác của Worker và đường dẫn `/api/auth/google/callback`. Chỉ yêu cầu phạm vi `openid email`. Chọn **External** nếu cần đăng nhập bằng các tài khoản Google bên ngoài tổ chức.
+2. Trong **Workers & Pages → sutta → Settings → Variables and Secrets**, đặt `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` và `SUTTA_APP_ORIGIN` (ví dụ `https://sutta.example.com`, bỏ dấu gạch chéo cuối). Giữ hai biến Upstash hiện có.
+3. Đặt `SUTTA_OWNER_GOOGLE_EMAIL` thành email Google đã xác nhận của chủ thư viện cũ. Khi tài khoản đó đăng nhập lần đầu, Worker tự gắn bản sao Upstash cũ với ID Google và giữ lại bản sao gốc. Nếu chưa đặt email, ứng dụng chỉ nhận chủ thư viện từ một phiên Google trên trình duyệt đã có khóa sao lưu Upstash đúng. Gán chủ thư viện diễn ra một lần.
+4. Chạy `npm run build` và `npx wrangler deploy`. Xác minh `GET /api/auth/session` trả về `enabled: true` trên tên miền chính.
+
+### Dữ liệu còn ở máy cũ
+
+Nếu trình duyệt máy cũ còn khóa sao lưu hợp lệ, tài khoản chủ tự nhận phần dữ liệu trên máy đó khi đăng nhập. Người dùng cũng có thể vào **Cài đặt → Dữ liệu & Đồng bộ → Nhập thư viện trên máy này** và xác nhận email nhận dữ liệu. Bài trùng ID có nội dung khác sẽ được giữ thêm như một bản nhập. Sau khi nhập, nguồn dữ liệu trên trình duyệt đó được gắn với tài khoản nhận.
+
+Khi phát triển bằng Vite, đặt các biến máy chủ trong `.env.local` và dùng một Upstash thử nghiệm. Đăng ký URL callback phát triển riêng, chẳng hạn `http://localhost:5173/api/auth/google/callback`. Chạy `node --test test/accountSync.test.js` để kiểm tra cách ly tài khoản, nhập bản sao cũ và xử lý ghi đồng thời.

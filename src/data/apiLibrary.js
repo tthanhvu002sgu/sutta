@@ -24,6 +24,10 @@ function isUnchangedSample(sutta, sample) {
     Object.keys(sample).every(key => JSON.stringify(sutta[key]) === JSON.stringify(sample[key]));
 }
 
+export function privateDocuments(documents) {
+  return documents.filter(doc => doc.apiRevision === undefined && !isUnchangedSample(doc, samples.get(doc.id)));
+}
+
 function toReaderSutta(record, sample) {
   const keepSections = sample && record.format === 'plain' && record.text === sampleTexts.get(record.id);
   return {

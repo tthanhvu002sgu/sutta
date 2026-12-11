@@ -5,13 +5,14 @@ import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
-import { get as getStore, set as setStore, del as delStore } from 'idb-keyval';
+import { set as setStore, del as delStore } from 'idb-keyval';
+import { readBrowserAudio } from '../data/browserLibrary';
 import { useApp } from '../context/AppContext';
 import { renderMarkdownInHtml } from '../utils/markdownHtml';
 import { useMermaidReader } from '../utils/mermaidReader';
 import { migrateSuttaToHtml, readerHtml } from '../utils/readerHtml';
 import { createTextIndex, locatePassage } from '../utils/passages';
-import { getSummaryImageSource, insertSummaryImages } from '../utils/summaryImages';
+import { getSummaryImageSource, insertSummaryImages, isSummaryImageSource, readSummaryImage } from '../utils/summaryImages';
 import { SavePassage } from './PassageLibrary';
 import SummaryEditor from './SummaryEditor';
 import PodcastPlayer from './PodcastPlayer';
@@ -621,18 +622,54 @@ const summaryBlocks = {
   },
 };
 
-const MarkdownSummary = memo(function MarkdownSummary({ content, images }) {
+function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
+  const fileInput = useRef(null);
+  const [failedSource, setFailedSource] = useState(null);
+  const localOnly = /^(?:sutta-image:|file:|blob:|[a-z]:(?:[\\/]|%5c)|%5c%5c)/i.test(url);
+  const relative = Boolean(url) && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
+  const canAttach = localOnly || relative;
+  const source = getSummaryImageSource(images, url) || (isSummaryImageSource(url) ? url : '')
+    || (localOnly ? '' : defaultUrlTransform(url));
+
+  if (source && failedSource !== source) {
+    return <img src={source} alt={alt} title={title} onError={() => setFailedSource(source)} />;
+  }
+  if (!canAttach) return alt || null;
+
+  return (
+    <span>
+      {alt || 'Ảnh trong Markdown'}{' '}
+      <button type="button" className="btn btn-sm" onClick={event => {
+        event.preventDefault();
+        fileInput.current.click();
+      }}>
+        Chọn tệp ảnh
+      </button>
+      <input ref={fileInput} type="file" accept="image/*" hidden onChange={event => {
+        const file = event.currentTarget.files[0];
+        event.currentTarget.value = '';
+        if (file) onAttach(url, file);
+      }} />
+    </span>
+  );
+}
+
+function summaryUrlTransform(url, attribute, node) {
+  // The image component validates its source and can recover local references.
+  if (node.tagName === 'img' && attribute === 'src') return url;
+  return defaultUrlTransform(url);
+}
+
+const MarkdownSummary = memo(function MarkdownSummary({ content, images, onAttach }) {
   const ref = useRef(null);
   useMermaidReader(ref);
 
-  const resolveUrl = (url, attribute, node) => {
-    if (node.tagName === 'img' && attribute === 'src' && url.startsWith('sutta-image:')) {
-      return getSummaryImageSource(images, url);
-    }
-    return defaultUrlTransform(url);
-  };
+  const components = useMemo(() => ({
+    ...summaryBlocks,
+    img: ({ src = '', alt, title }) => <SummaryPreviewImage url={src} alt={alt} title={title} images={images} onAttach={onAttach} />,
+  }), [images, onAttach]);
 
-  return <div ref={ref}><ReactMarkdown components={summaryBlocks} urlTransform={resolveUrl} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
+  return <div ref={ref}><ReactMarkdown components={components} urlTransform={summaryUrlTransform} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
 });
 
 function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId }) {
@@ -702,6 +739,8 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 
 export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   const { showToast, annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
+  const { account, browserPrefix } = useApp();
+  const audioCacheKey = account ? `sutta-account-audio:${account.id}:${sutta.id}` : `${browserPrefix}audio-${sutta.id}`;
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
@@ -775,6 +814,16 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     });
   };
 
+  const handleAttachSummaryImage = useCallback(async (url, file) => {
+    try {
+      const source = await readSummaryImage(file);
+      if (!isSummaryImageSource(source)) throw new Error('Invalid image type');
+      updateSutta(sutta.id, current => ({ summaryImages: { ...current.summaryImages, [url]: source } }));
+    } catch {
+      showToast('Không thể đính kèm tệp ảnh này.');
+    }
+  }, [sutta.id, updateSutta, showToast]);
+
   const handleUpdateSummaryFromReplace = useCallback((newSummary) => {
     setIsTypingSummary(false);
     setLocalSummary(newSummary);
@@ -816,7 +865,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     let isMounted = true;
     async function checkAudioCache() {
       try {
-        const cachedBlob = await getStore(`sutta-audio-${sutta.id}`);
+        const cachedBlob = await readBrowserAudio(audioCacheKey, account?.id, sutta.id);
         if (isMounted) {
           setHasCachedAudio(!!cachedBlob);
         }
@@ -826,7 +875,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     }
     checkAudioCache();
     return () => { isMounted = false; };
-  }, [sutta.id]);
+  }, [audioCacheKey, account?.id, sutta.id]);
   
   const audioFileInputRef = useRef(null);
 
@@ -834,9 +883,8 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const cacheKey = `sutta-audio-${sutta.id}`;
     try {
-      await setStore(cacheKey, file);
+      await setStore(audioCacheKey, file);
       const audioUrl = URL.createObjectURL(file);
       setHasCachedAudio(true);
       setPodcastState({
@@ -860,9 +908,8 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   const scrollSaveTimeoutRef = useRef(null);
 
   const handleStartPodcast = async () => {
-    const cacheKey = `sutta-audio-${sutta.id}`;
     try {
-      const cachedBlob = await getStore(cacheKey);
+      const cachedBlob = await readBrowserAudio(audioCacheKey, account?.id, sutta.id);
       if (cachedBlob) {
         const audioUrl = URL.createObjectURL(cachedBlob);
         setPodcastState({
@@ -889,7 +936,8 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
   const handleDeletePodcastCache = async () => {
     if (!window.confirm('Bạn có chắc muốn xóa file audio đã lưu cho bài đọc này?')) return;
     try {
-      await delStore(`sutta-audio-${sutta.id}`);
+      if (account) await setStore(audioCacheKey, null);
+      else await delStore(audioCacheKey);
       setHasCachedAudio(false);
       setPodcastState((prev) => ({ ...prev, open: false, audioUrl: null, isCached: false }));
       alert('Đã xóa bản lưu audio thành công.');
@@ -1402,7 +1450,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
       ) : (
         <div className="markdown-body" style={{ fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6 }}>
           {sutta.summaryContent ? (
-            <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} />
+            <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} onAttach={handleAttachSummaryImage} />
           ) : (
             <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
               Chưa có nội dung. Bấm "Sửa" để dán bản giải thích vào đây.

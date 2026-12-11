@@ -1,7 +1,11 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { get, getMany, set, setMany } from 'idb-keyval';
+import { set, setMany } from 'idb-keyval';
 import { initialSuttas } from '../data/initialData';
-import { asLocalSutta, loadPublicLibrary, mergePublicLibrary } from '../data/apiLibrary';
+import { asLocalSutta, loadPublicLibrary, mergePublicLibrary, privateDocuments } from '../data/apiLibrary';
+import { isSuttaBackup } from '../data/backupFormat';
+import { claimBrowserLibrary, importableBrowserLibrary, readAccountSettings, readBrowserLibrary } from '../data/browserLibrary';
+import { readingPreferences } from '../data/personalLibrary';
+import { createLibrarySync } from '../data/librarySync';
 
 const AppContext = createContext(null);
 
@@ -12,6 +16,7 @@ const DEFAULT_SETTINGS = {
   annotationDisplay: 'popup',
   githubToken: '',
   gistId: '',
+  backupKey: '',
   theme: 'light',
   lineHeight: 1.6,
   letterSpacing: 0.01,
@@ -20,6 +25,20 @@ const DEFAULT_SETTINGS = {
   markdownEnabled: true,
   librarySortOrder: 'newest',
 };
+
+function prepareLibrary(library) {
+  return {
+    ...library,
+    documents: privateDocuments(library.documents),
+    preferences: readingPreferences({ ...DEFAULT_SETTINGS, ...library.preferences }),
+  };
+}
+
+function withPublicLibrary(library, publicLibrary) {
+  const ids = new Set([...library.documents.map(doc => doc.id), ...library.hiddenIds]);
+  const samples = initialSuttas.filter(doc => !ids.has(doc.id));
+  return mergePublicLibrary([...library.documents, ...samples], publicLibrary, library.hiddenIds);
+}
 
 // Helper: Parse URL parameters and hash
 function parseUrlState(availableSuttas) {
@@ -140,8 +159,16 @@ function buildUrlHash({ view, activeSuttaId, showSummary, settings }) {
   return `#/sutta/${activeSuttaId}${queryString ? '?' + queryString : ''}`;
 }
 
-export function AppProvider({ children }) {
+export function AppProvider({ children, auth }) {
+  const account = auth.session?.account;
+  const { checkSession, signOut: endSession } = auth;
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [cloudStatus, setCloudStatus] = useState('loading');
+  const syncRef = useRef(null);
+  const publicRef = useRef([]);
+  const [browserPrefix, setBrowserPrefix] = useState('sutta-');
   const [documents, setSuttas] = useState([]);
   const [hiddenApiIds, setHiddenApiIds] = useState([]);
   const [positions, setPositions] = useState({});
@@ -169,39 +196,53 @@ export function AppProvider({ children }) {
   // Initial load
   useEffect(() => {
     let cancelled = false;
+    let sync;
     async function loadData() {
-      const publicLibrary = loadPublicLibrary();
       try {
-        // Migration from localStorage
-        const oldSuttas = localStorage.getItem('sutta-suttas');
-        const oldSettings = localStorage.getItem('sutta-settings');
-
-        let loadedSuttas = null;
-        let loadedSettings = null;
-
-        if (oldSuttas) {
-          loadedSuttas = JSON.parse(oldSuttas);
-          await setMany([['sutta-suttas', loadedSuttas], ['sutta-positions', {}]]);
-          localStorage.removeItem('sutta-suttas'); // Clean up after migration
+        const catalog = loadPublicLibrary();
+        const browser = readBrowserLibrary(account?.id);
+        let loadedSettings;
+        let loadedPositions;
+        let hidden;
+        let finalSuttas;
+        if (account) {
+          sync = createLibrarySync({
+            account, prepare: prepareLibrary, checkSession, onStatus: setCloudStatus,
+            onLibrary(library) {
+              const next = withPublicLibrary(library, publicRef.current);
+              setSuttas(next);
+              setHiddenApiIds(library.hiddenIds);
+              setPositions(library.positions);
+              setSettings(current => ({ ...current, ...library.preferences }));
+              setActiveSuttaId(current => next.some(doc => doc.id === current) ? current : next[0]?.id || null);
+            },
+          });
+          syncRef.current = sync;
+          const [legacy, deviceSettings] = await Promise.all([
+            browser.catch(() => null), readAccountSettings(account.id).catch(() => ({})),
+          ]);
+          const library = await sync.open({
+            legacy: legacy && importableBrowserLibrary(legacy), backupKey: legacy?.settings?.backupKey?.trim(),
+            claim: () => claimBrowserLibrary(account.id),
+          });
+          const publicLibrary = await catalog;
+          if (cancelled || !library) return;
+          publicRef.current = publicLibrary;
+          finalSuttas = withPublicLibrary(library, publicLibrary);
+          hidden = library.hiddenIds;
+          loadedPositions = library.positions;
+          loadedSettings = { ...deviceSettings, ...library.preferences };
         } else {
-          const [library, bookmarks] = await getMany(['sutta-suttas', 'sutta-positions']);
-          loadedSuttas = library;
-          setPositions(bookmarks || {});
+          const local = await browser;
+          if (cancelled) return;
+          setBrowserPrefix(local.prefix);
+          finalSuttas = mergePublicLibrary(local.documents || initialSuttas, await catalog, local.hiddenIds);
+          hidden = local.hiddenIds;
+          loadedPositions = local.positions;
+          loadedSettings = local.settings;
         }
-
-        if (oldSettings) {
-          loadedSettings = JSON.parse(oldSettings);
-          await set('sutta-settings', loadedSettings);
-          localStorage.removeItem('sutta-settings');
-        } else {
-          loadedSettings = await get('sutta-settings');
-        }
-
-        const hidden = await get('sutta-hidden-api-ids') ?? (loadedSuttas
-          ? initialSuttas.filter(sample => !loadedSuttas.some(sutta => sutta.id === sample.id)).map(sample => sample.id)
-          : []);
-        const finalSuttas = mergePublicLibrary(loadedSuttas || initialSuttas, await publicLibrary, hidden);
         if (cancelled) return;
+        setPositions(loadedPositions);
         setHiddenApiIds(hidden);
         setSuttas(finalSuttas);
 
@@ -219,7 +260,7 @@ export function AppProvider({ children }) {
           if (parsed.showSummary !== null) {
             setShowSummary(parsed.showSummary);
           }
-          if (Object.keys(parsed.settingsOverride).length > 0) {
+          if (!account && Object.keys(parsed.settingsOverride).length > 0) {
             finalSettings = { ...finalSettings, ...parsed.settingsOverride };
           }
         } else {
@@ -227,18 +268,26 @@ export function AppProvider({ children }) {
         }
 
         setSettings(finalSettings);
+        setIsLoaded(true);
       } catch (err) {
         if (cancelled) return;
+        if (account) {
+          setLoadError('Chưa tải được thư viện Google. Kiểm tra kết nối và thử lại.');
+          return;
+        }
         console.error('Failed to load from IndexedDB', err);
         setSuttas(initialSuttas);
         setActiveSuttaId(initialSuttas[0]?.id || null);
-      } finally {
-        if (!cancelled) setIsLoaded(true);
+        setIsLoaded(true);
       }
     }
     loadData();
-    return () => { cancelled = true; };
-  }, []);
+    return () => {
+      cancelled = true;
+      sync?.stop();
+      if (syncRef.current === sync) syncRef.current = null;
+    };
+  }, [account, checkSession, loadAttempt]);
 
   // Sync state to URL hash
   useEffect(() => {
@@ -260,14 +309,14 @@ export function AppProvider({ children }) {
       if (parsed.view && parsed.view !== view) setView(parsed.view);
       if (parsed.suttaId && parsed.suttaId !== activeSuttaId) setActiveSuttaId(parsed.suttaId);
       if (parsed.showSummary !== null && parsed.showSummary !== showSummary) setShowSummary(parsed.showSummary);
-      if (Object.keys(parsed.settingsOverride).length > 0) {
+      if (!account && Object.keys(parsed.settingsOverride).length > 0) {
         setSettings(prev => ({ ...prev, ...parsed.settingsOverride }));
       }
     };
 
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [isLoaded, suttas, view, activeSuttaId, showSummary]);
+  }, [isLoaded, suttas, view, activeSuttaId, showSummary, account]);
 
   // Persist Suttas (Debounced 1200ms with Emergency Flush on beforeunload & visibilitychange)
   const suttasRef = useRef(suttas);
@@ -288,9 +337,9 @@ export function AppProvider({ children }) {
       }
       const { documents, positions, hiddenApiIds } = pendingSaveRef.current;
       pendingSaveRef.current = null;
-      const entries = [['sutta-positions', positions]];
+      const entries = [[browserPrefix + 'positions', positions]];
       if (documents !== lastDocumentsRef.current) {
-        entries.push(['sutta-suttas', documents], ['sutta-hidden-api-ids', hiddenApiIds]);
+        entries.push([browserPrefix + 'suttas', documents], [browserPrefix + 'hidden-api-ids', hiddenApiIds]);
       }
       lastDocumentsRef.current = documents;
       setMany(entries).catch(err => {
@@ -298,10 +347,10 @@ export function AppProvider({ children }) {
         console.error('Failed to save suttas', err);
       });
     }
-  }, []);
+  }, [browserPrefix]);
 
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!isLoaded || account) return;
     if (isFirstLoadRef.current) {
       isFirstLoadRef.current = false;
       lastDocumentsRef.current = documents;
@@ -312,7 +361,37 @@ export function AppProvider({ children }) {
     saveTimeoutRef.current = setTimeout(() => {
       flushSuttas();
     }, 1200);
-  }, [documents, positions, hiddenApiIds, isLoaded, flushSuttas]);
+  }, [documents, positions, hiddenApiIds, isLoaded, flushSuttas, account]);
+
+  useEffect(() => {
+    if (!account || !isLoaded) return;
+    syncRef.current?.change(prepareLibrary({
+      documents, positions, hiddenIds: hiddenApiIds, preferences: readingPreferences(settings),
+    }));
+  }, [account, isLoaded, documents, positions, hiddenApiIds, settings]);
+
+  useEffect(() => {
+    if (!account || !isLoaded) return;
+    const sync = syncRef.current;
+    const refresh = () => {
+      if (!document.hidden) void sync?.sync();
+    };
+    const flush = () => {
+      if (document.hidden) void sync?.sync(false);
+      else refresh();
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [account, isLoaded]);
 
   useEffect(() => {
     const handleEmergencyFlush = () => {
@@ -337,7 +416,9 @@ export function AppProvider({ children }) {
   // Persist Settings & Apply CSS
   useEffect(() => {
     if (isLoaded) {
-      set('sutta-settings', settings).catch(err => console.error('Failed to save settings', err));
+      const key = account ? 'sutta-device-settings:' + account.id : browserPrefix + 'settings';
+      const value = account ? { githubToken: settings.githubToken, gistId: settings.gistId, backupKey: settings.backupKey } : settings;
+      set(key, value).catch(err => console.error('Failed to save settings', err));
     }
     
     // Apply CSS vars
@@ -355,7 +436,7 @@ export function AppProvider({ children }) {
     document.documentElement.style.setProperty('--letter-spacing', (settings.letterSpacing !== undefined ? settings.letterSpacing : 0.01) + 'em');
     document.documentElement.style.setProperty('--editor-padding-x', (settings.paddingX !== undefined ? settings.paddingX : 15) + '%');
     document.documentElement.setAttribute('data-theme', settings.theme || 'light');
-  }, [settings, isLoaded]);
+  }, [settings, isLoaded, account, browserPrefix]);
 
   // Copy shareable URL to clipboard
   const copyShareUrl = useCallback((includeSettings = true) => {
@@ -449,14 +530,59 @@ export function AppProvider({ children }) {
     setSettings(prev => ({ ...prev, [key]: value }));
   }, []);
   
-  const restoreData = useCallback((importedSuttas) => {
+  const restoreData = useCallback(async (importedSuttas) => {
+    if (!isSuttaBackup(importedSuttas)) throw new Error('Bản sao lưu không đúng định dạng.');
     const restoredIds = new Set(importedSuttas.map(sutta => sutta.id));
     const previousIds = suttasRef.current.map(sutta => sutta.id);
-    setHiddenApiIds(prev => [...new Set([...prev, ...previousIds])].filter(id => !restoredIds.has(id)));
-    setPositions({});
+    const hidden = [...new Set([...hiddenApiIds, ...previousIds])].filter(id => !restoredIds.has(id));
+    const restoredPositions = {};
+    if (!account) {
+      flushSuttas();
+      await setMany([
+        [browserPrefix + 'suttas', importedSuttas],
+        [browserPrefix + 'positions', restoredPositions],
+        [browserPrefix + 'hidden-api-ids', hidden],
+      ]);
+    }
+    lastDocumentsRef.current = importedSuttas;
+    setHiddenApiIds(hidden);
+    setPositions(restoredPositions);
     setSuttas(importedSuttas);
     setActiveSuttaId(importedSuttas[0]?.id || null);
-  }, []);
+  }, [flushSuttas, hiddenApiIds, account, browserPrefix]);
+
+  const importFromDevice = useCallback(async () => {
+    if (!account) return;
+    try {
+      const local = await readBrowserLibrary(account.id);
+      if (!local) {
+        showToast('Thư viện cũ trên trình duyệt này đã được nhập vào một tài khoản khác.');
+        return;
+      }
+      const oldLibrary = importableBrowserLibrary(local);
+      if (!oldLibrary.documents.length && !oldLibrary.hiddenIds.length &&
+          !Object.keys(oldLibrary.positions).length && !Object.keys(oldLibrary.preferences).length) {
+        showToast('Chưa có dữ liệu cũ trên trình duyệt này.');
+        return;
+      }
+      if (!window.confirm(`Nhập thư viện trên trình duyệt này vào tài khoản ${account.email}?`)) return;
+      if (!await claimBrowserLibrary(account.id)) {
+        showToast('Thư viện cũ đã được nhập vào một tài khoản khác.');
+        return;
+      }
+      syncRef.current?.importFromDevice(oldLibrary);
+      showToast('Đã nhập dữ liệu trên máy.');
+    } catch {
+      showToast('Không đọc được thư viện cũ trên máy.');
+    }
+  }, [account, showToast]);
+
+  const syncLibrary = useCallback(() => syncRef.current?.sync(), []);
+  const resolveLibrary = useCallback(choice => syncRef.current?.resolve(choice), []);
+  const signOut = useCallback(async () => {
+    await syncRef.current?.sync(false);
+    await endSession();
+  }, [endSession]);
 
   const syncToGist = useCallback(async () => {
     const rawToken = settings.githubToken || '';
@@ -473,6 +599,7 @@ export function AppProvider({ children }) {
     const dataStr = JSON.stringify(suttas, null, 2);
     const response = await fetch(`https://api.github.com/gists/${cleanGistId}`, {
       method: 'PATCH',
+      signal: AbortSignal.timeout(30000),
       headers: {
         'Authorization': `Bearer ${cleanToken}`,
         'Accept': 'application/vnd.github.v3+json',
@@ -507,6 +634,7 @@ export function AppProvider({ children }) {
       throw new Error('Vui lòng cấu hình GitHub Token và Gist ID hợp lệ');
     }
     const response = await fetch(`https://api.github.com/gists/${cleanGistId}`, {
+      signal: AbortSignal.timeout(30000),
       headers: {
         'Authorization': `Bearer ${cleanToken}`,
         'Accept': 'application/vnd.github.v3+json',
@@ -525,16 +653,16 @@ export function AppProvider({ children }) {
     
     let content = file.content;
     if (file.truncated || !content) {
-      const rawResponse = await fetch(file.raw_url);
+      const rawResponse = await fetch(file.raw_url, { signal: AbortSignal.timeout(30000) });
       if (!rawResponse.ok) throw new Error('Lỗi khi tải nội dung file thô từ Gist');
       content = await rawResponse.text();
     }
     
     const importedSuttas = JSON.parse(content);
-    restoreData(importedSuttas);
+    await restoreData(importedSuttas);
   }, [settings.githubToken, settings.gistId, restoreData]);
 
-  const contextValue = useMemo(() => ({
+  const contextValue = {
     suttas, activeSutta, activeSuttaId, setActiveSuttaId,
     view, setView,
     annotationMode, setAnnotationMode,
@@ -544,6 +672,8 @@ export function AppProvider({ children }) {
     isDeepMode, setIsDeepMode,
     showRightSidebar, setShowRightSidebar,
     settings, updateSetting,
+    account, authEnabled: auth.session?.enabled, authNotice: auth.notice, signIn: auth.signIn, signOut,
+    cloudStatus, syncLibrary, resolveLibrary, importFromDevice, browserPrefix,
     addSutta, deleteSutta, updateSutta, savePosition,
     addAnnotation, removeAnnotation,
     restoreData,
@@ -551,21 +681,19 @@ export function AppProvider({ children }) {
     copyShareUrl,
     toastMessage,
     showToast,
-  }), [
-    suttas, activeSutta, activeSuttaId,
-    view, annotationMode, showSummary,
-    autoScroll, autoScrollSpeed, isDeepMode, showRightSidebar,
-    settings, updateSetting,
-    addSutta, deleteSutta, updateSutta, savePosition,
-    addAnnotation, removeAnnotation,
-    restoreData,
-    syncToGist, syncFromGist,
-    copyShareUrl,
-    toastMessage,
-    showToast,
-  ]);
+  };
 
   if (!isLoaded) {
+    if (loadError) return (
+      <div className="empty-state">
+        <p role="status">{loadError}</p>
+        <button className="btn btn-primary" onClick={() => {
+          setLoadError('');
+          setLoadAttempt(current => current + 1);
+        }}>Thử lại</button>
+        <button className="btn" onClick={signOut}>Đăng xuất</button>
+      </div>
+    );
     return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: 'var(--bg)', color: 'var(--text)' }}>Đang tải dữ liệu...</div>;
   }
 

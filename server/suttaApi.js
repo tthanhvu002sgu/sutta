@@ -8,19 +8,19 @@ const idPattern = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const maxBodyBytes = 2 * 1024 * 1024;
 const fields = { title: 240, subtitle: 240, text: 250_000, summary: 100_000, format: 8 };
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
   }
 }
 
-async function readJson(req) {
+export async function readJson(req, limit = maxBodyBytes) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new ApiError(415, 'Send Content-Type: application/json.');
   }
-  if (Number(req.headers['content-length']) > maxBodyBytes) {
-    throw new ApiError(413, 'JSON body exceeds 2 MiB.');
+  if (Number(req.headers['content-length']) > limit) {
+    throw new ApiError(413, `JSON body exceeds ${limit / 1024 ** 2} MiB.`);
   }
 
   let body;
@@ -34,15 +34,15 @@ async function readJson(req) {
     let bytes = 0;
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes <= maxBodyBytes) chunks.push(chunk);
+      if (bytes <= limit) chunks.push(chunk);
     }
-    if (bytes > maxBodyBytes) throw new ApiError(413, 'JSON body exceeds 2 MiB.');
+    if (bytes > limit) throw new ApiError(413, `JSON body exceeds ${limit / 1024 ** 2} MiB.`);
     body = Buffer.concat(chunks).toString('utf8');
   }
 
   const raw = Buffer.isBuffer(body) ? body.toString('utf8') : body;
-  if (Buffer.byteLength(typeof raw === 'string' ? raw : JSON.stringify(raw)) > maxBodyBytes) {
-    throw new ApiError(413, 'JSON body exceeds 2 MiB.');
+  if (Buffer.byteLength(typeof raw === 'string' ? raw : JSON.stringify(raw)) > limit) {
+    throw new ApiError(413, `JSON body exceeds ${limit / 1024 ** 2} MiB.`);
   }
   try {
     return typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -80,13 +80,13 @@ function etag(record) {
   return `"${record.revision}"`;
 }
 
-function canWrite(header, key) {
+export function hasBearerKey(header, key) {
   const value = /^Bearer (.+)$/i.exec(header || '')?.[1];
   const digest = input => createHash('sha256').update(input).digest();
   return value && timingSafeEqual(digest(value), digest(key));
 }
 
-function json(res, status, value) {
+export function json(res, status, value) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(value));
@@ -133,7 +133,7 @@ export function createSuttaApi({ key, store }) {
         throw new ApiError(405, 'Method not allowed.');
       }
       if (!key || !store) throw new ApiError(503, 'Writes are not configured.');
-      if (!canWrite(req.headers.authorization, key)) {
+      if (!hasBearerKey(req.headers.authorization, key)) {
         res.setHeader('WWW-Authenticate', 'Bearer');
         throw new ApiError(401, 'A valid Bearer API key is required.');
       }

@@ -12,10 +12,45 @@ import {
 } from './Icons';
 
 const FONTS = ['Lora', 'Times New Roman', 'Google Sans'];
+const CLOUD_STATUS = {
+  loading: 'Đang tải thư viện…',
+  pending: 'Đang chờ đồng bộ…',
+  saving: 'Đang lưu thay đổi…',
+  synced: 'Đã đồng bộ với tài khoản Google.',
+  offline: 'Chưa kết nối được. Ứng dụng sẽ thử lại khi có mạng.',
+  conflict: 'Hai thiết bị đã sửa cùng dữ liệu. Chọn bản cần giữ ở những mục bị trùng.',
+  limit: 'Thư viện vượt quá 4 MiB. Thay đổi hiện vẫn ở trình duyệt này.',
+  'device-error': 'Trình duyệt chưa ghi được bản lưu trên máy.',
+};
+
+async function requestUpstash(key, method, suttas) {
+  if (!key?.trim()) throw new Error('Vui lòng nhập khóa sao lưu.');
+  const response = await fetch('/api/backup', {
+    method,
+    headers: {
+      Authorization: `Bearer ${key.trim()}`,
+      ...(method === 'PUT' ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: method === 'PUT' ? JSON.stringify(suttas) : undefined,
+    signal: AbortSignal.timeout(30000),
+  });
+  if (response.status === 413) throw new Error('Bản sao lưu vượt quá 4 MiB.');
+  if (!response.headers.get('content-type')?.includes('application/json') && response.status !== 204) {
+    throw new Error('API sao lưu Upstash không khả dụng trên trang này.');
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `Upstash trả về HTTP ${response.status}.`);
+  }
+  if (method === 'GET') return response.json();
+  if (response.status !== 204) throw new Error('API chưa xác nhận đã lưu bản sao.');
+}
 
 export default function Settings() {
   const { suttas, settings, updateSetting, restoreData, syncToGist, syncFromGist, copyShareUrl } = useApp();
-  const [syncStatus, setSyncStatus] = useState('');
+  const { account, authEnabled, authNotice, signIn, signOut, cloudStatus, syncLibrary, resolveLibrary, importFromDevice } = useApp();
+  const [syncStatus, setSyncStatus] = useState([]);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const handleExportData = () => {
     const dataStr = JSON.stringify(suttas, null, 2);
@@ -38,12 +73,12 @@ export default function Settings() {
       const file = e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = (ev) => {
+      reader.onload = async (ev) => {
         try {
           const imported = JSON.parse(ev.target.result);
           if (Array.isArray(imported)) {
             if (window.confirm('Cảnh báo: Dữ liệu hiện tại sẽ bị ghi đè hoàn toàn bởi bản sao lưu này. Bạn có chắc chắn muốn tiếp tục?')) {
-              restoreData(imported);
+              await restoreData(imported);
               alert('Khôi phục dữ liệu thành công!');
             }
           } else {
@@ -58,26 +93,29 @@ export default function Settings() {
     input.click();
   };
 
-  const handleSyncToGist = async () => {
-    setSyncStatus('Đang đồng bộ lên Gist...');
-    try {
-      await syncToGist();
-      setSyncStatus('Đồng bộ lên Gist thành công!');
-      setTimeout(() => setSyncStatus(''), 3000);
-    } catch (err) {
-      setSyncStatus(`Lỗi: ${err.message}`);
-    }
-  };
+  const saveToUpstash = () => requestUpstash(settings.backupKey, 'PUT', suttas);
+  const restoreFromUpstash = async () => restoreData(await requestUpstash(settings.backupKey, 'GET'));
 
-  const handleSyncFromGist = async () => {
-    if (!window.confirm('Cảnh báo: Dữ liệu hiện tại sẽ bị ghi đè hoàn toàn bởi dữ liệu từ Gist. Bạn có chắc chắn muốn tiếp tục?')) return;
-    setSyncStatus('Đang tải từ Gist...');
+  const handleBackup = async (targets, restore = false) => {
+    if (restore && !window.confirm(`Thay thế thư viện trên trình duyệt này bằng bản sao từ ${targets[0].name}?`)) return;
+    setIsSyncing(true);
+    const pending = targets.map(({ name }) => ({
+      name, message: restore ? 'Đang khôi phục…' : 'Đang lưu…',
+    }));
+    setSyncStatus(pending);
     try {
-      await syncFromGist();
-      setSyncStatus('Tải từ Gist thành công!');
-      setTimeout(() => setSyncStatus(''), 3000);
-    } catch (err) {
-      setSyncStatus(`Lỗi: ${err.message}`);
+      await Promise.all(targets.map(async ({ name, run }) => {
+        let message;
+        try {
+          await run();
+          message = restore ? 'Đã khôi phục.' : 'Đã lưu.';
+        } catch (error) {
+          message = error.name === 'TimeoutError' ? 'Hết thời gian chờ phản hồi.' : error.message;
+        }
+        setSyncStatus(current => current.map(status => status.name === name ? { name, message } : status));
+      }));
+    } finally {
+      setIsSyncing(false);
     }
   };
 
@@ -361,6 +399,32 @@ export default function Settings() {
         <div className="settings-section">
           <div className="settings-section-title">Dữ liệu & Đồng bộ</div>
 
+          <div className="settings-row account-settings-row">
+            <div className="settings-row-info">
+              <div className="settings-row-label">Tài khoản Google</div>
+              {account && <div className="settings-row-desc account-email">{account.email}</div>}
+              <div className="settings-row-desc" role="status">
+                {authNotice || (account ? CLOUD_STATUS[cloudStatus] : authEnabled
+                  ? 'Đăng nhập để xem và đồng bộ thư viện của bạn trên các thiết bị.'
+                  : 'Đăng nhập Google chưa được bật trên website này.')}
+              </div>
+            </div>
+            {account ? (
+              <div className="account-settings-actions">
+                <button className="btn btn-sm" onClick={importFromDevice}>Nhập thư viện trên máy này</button>
+                {cloudStatus === 'conflict' ? (
+                  <>
+                    <button className="btn btn-sm" onClick={() => resolveLibrary('local')}>Giữ bản trên máy này</button>
+                    <button className="btn btn-sm" onClick={() => resolveLibrary('remote')}>Giữ bản trên đám mây</button>
+                  </>
+                ) : (
+                  <button className="btn btn-sm" onClick={syncLibrary} disabled={cloudStatus === 'saving'}>Đồng bộ ngay</button>
+                )}
+                <button className="btn btn-sm" onClick={signOut}>Đăng xuất</button>
+              </div>
+            ) : authEnabled && <button className="btn btn-primary btn-sm" onClick={signIn}>Đăng nhập bằng Google</button>}
+          </div>
+
           <div className="settings-row">
             <div className="settings-row-info">
               <div className="settings-row-label">GitHub Token</div>
@@ -400,27 +464,72 @@ export default function Settings() {
             />
           </div>
 
-          {syncStatus && (
-            <div style={{ padding: '8px 12px', background: 'var(--bg2)', borderRadius: 4, marginBottom: 16, fontSize: 13, color: 'var(--text)' }}>
-              {syncStatus}
-            </div>
-          )}
-
           <div className="settings-row">
             <div className="settings-row-info">
-              <div className="settings-row-label">Đồng bộ Gist</div>
-              <div className="settings-row-desc">Đồng bộ dữ liệu qua GitHub Gist</div>
+              <div className="settings-row-label">GitHub Gist</div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-sm" onClick={handleSyncToGist}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-sm" disabled={isSyncing} onClick={() => handleBackup([{ name: 'Gist', run: syncToGist }])}>
                 <IconUpload size={13} />
                 <span>Lưu lên Gist</span>
               </button>
-              <button className="btn btn-sm btn-danger" onClick={handleSyncFromGist}>
+              <button className="btn btn-sm btn-danger" disabled={isSyncing} onClick={() => handleBackup([{ name: 'Gist', run: syncFromGist }], true)}>
                 <IconDownload size={13} />
                 <span>Tải từ Gist</span>
               </button>
             </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <label className="settings-row-label" htmlFor="setting-backup-key">Khóa sao lưu Upstash</label>
+              <div className="settings-row-desc">Giá trị SUTTA_BACKUP_KEY đã cấu hình trên máy chủ</div>
+            </div>
+            <input
+              id="setting-backup-key"
+              type="password"
+              className="text-input"
+              value={settings.backupKey}
+              onChange={e => updateSetting('backupKey', e.target.value.trim())}
+              autoComplete="off"
+              style={{ width: '200px' }}
+            />
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <div className="settings-row-label">Upstash Redis</div>
+              <div className="settings-row-desc">Lưu bản sao riêng tư mới nhất, tối đa 4 MiB</div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-sm" disabled={isSyncing} onClick={() => handleBackup([{ name: 'Upstash', run: saveToUpstash }])}>
+                <IconUpload size={13} />
+                <span>Lưu lên Upstash</span>
+              </button>
+              <button className="btn btn-sm btn-danger" disabled={isSyncing} onClick={() => handleBackup([{ name: 'Upstash', run: restoreFromUpstash }], true)}>
+                <IconDownload size={13} />
+                <span>Tải từ Upstash</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <div className="settings-row-label">Gist và Upstash</div>
+              <div className="settings-row-desc">Gửi cùng một bản sao thư viện lên hai nguồn</div>
+            </div>
+            <button className="btn btn-primary btn-sm" disabled={isSyncing} onClick={() => handleBackup([
+              { name: 'Gist', run: syncToGist }, { name: 'Upstash', run: saveToUpstash },
+            ])}>
+              <IconUpload size={13} />
+              <span>Lưu lên cả hai</span>
+            </button>
+          </div>
+
+          <div role="status">
+            {syncStatus.map(({ name, message }) => (
+              <div key={name} className="settings-row-desc" style={{ marginBottom: 8 }}>{name} · {message}</div>
+            ))}
           </div>
 
           <div className="settings-row">
@@ -433,7 +542,7 @@ export default function Settings() {
                 <IconDownload size={13} />
                 <span>Sao lưu file</span>
               </button>
-              <button className="btn btn-sm btn-danger" onClick={handleImportData}>
+              <button className="btn btn-sm btn-danger" disabled={isSyncing} onClick={handleImportData}>
                 <IconUpload size={13} />
                 <span>Khôi phục file</span>
               </button>

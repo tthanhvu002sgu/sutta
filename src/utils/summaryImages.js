@@ -1,6 +1,10 @@
+export function isSummaryImageSource(source) {
+  return typeof source === 'string' && /^data:image\/[\w.+-]+;base64,/i.test(source);
+}
+
 export function getSummaryImageSource(images, url) {
-  const source = images?.[url];
-  return typeof source === 'string' && /^data:image\/[\w.+-]+;base64,/i.test(source) ? source : '';
+  const source = Object.hasOwn(images || {}, url) ? images[url] : '';
+  return isSummaryImageSource(source) ? source : '';
 }
 
 export function readSummaryImage(file) {

@@ -673,6 +673,24 @@ html, body, #root {
   font-family: var(--ui-font);
 }
 
+.account-topbar {
+  flex-shrink: 0;
+}
+
+.account-settings-row {
+  flex-wrap: wrap;
+}
+
+.account-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-email {
+  overflow-wrap: anywhere;
+}
+
 .topbar-title {
   font-family: 'Lora', Georgia, serif;
   font-size: 15px;

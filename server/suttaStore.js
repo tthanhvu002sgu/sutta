@@ -43,8 +43,8 @@ redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
 return 1
 `;
 
-export function createRedisStore(url, token) {
-  async function command(...args) {
+export function createRedisCommand(url, token) {
+  return async (...args) => {
     const response = await fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -55,8 +55,11 @@ export function createRedisStore(url, token) {
     const { result, error } = await response.json();
     if (error) throw new Error('Redis command failed');
     return result;
-  }
+  };
+}
 
+export function createRedisStore(url, token) {
+  const command = createRedisCommand(url, token);
   return {
     async list() {
       return (await command('HVALS', STORE_KEY)).map(value => JSON.parse(value));

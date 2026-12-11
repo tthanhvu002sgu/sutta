@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { AppProvider, useApp } from './context/AppContext';
+import { useGoogleAccount } from './context/useGoogleAccount';
 import PassageLibrary from './components/PassageLibrary';
 import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
@@ -32,6 +33,7 @@ import {
 
 function AppShell() {
   const { setActiveSuttaId, setView, activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
+  const { account, authEnabled, authNotice, signIn } = useApp();
   const [libraryMode, setLibraryMode] = useState(null);
   const [passageTarget, setPassageTarget] = useState(null);
   const finishJump = useCallback(() => setPassageTarget(null), []);
@@ -424,6 +426,16 @@ function AppShell() {
             {view === 'settings' ? 'Cài đặt chung' : activeSutta?.title || 'Sutta Annotator'}
           </div>
 
+          {authEnabled && (
+            <button
+              className="topbar-action-btn account-topbar"
+              onClick={account ? () => setView('settings') : signIn}
+              title={account?.email || 'Đăng nhập bằng Google'}
+            >
+              {account ? 'Tài khoản' : 'Đăng nhập Google'}
+            </button>
+          )}
+
           {view === 'reader' && activeSutta && (
             <div className="topbar-actions">
               {annotationCount > 0 && (
@@ -742,6 +754,7 @@ function AppShell() {
 
       {showUpload && <UploadModal onClose={() => setShowUpload(false)} />}
       {toastMessage && <div className="toast-notification">{toastMessage}</div>}
+      {authNotice && !toastMessage && view !== 'settings' && <div role="status" className="toast-notification">{authNotice}</div>}
     </div>
   );
 }
@@ -843,8 +856,10 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
 
 
 export default function App() {
+  const auth = useGoogleAccount();
+  if (!auth.session) return <div className="empty-state">Đang tải dữ liệu…</div>;
   return (
-    <AppProvider>
+    <AppProvider key={auth.session.account?.id || 'guest'} auth={auth}>
       <AppShell />
     </AppProvider>
   );
