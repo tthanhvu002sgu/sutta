@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { textToHtml } from '../utils/markdownHtml';
 import { IconUpload, IconClose } from './Icons';
@@ -47,6 +47,18 @@ export default function UploadModal({ onClose }) {
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef();
 
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.stopPropagation();
+        onClose();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [onClose]);
+
   function handleFile(file) {
     if (!file) return;
     const reader = new FileReader();
@@ -91,7 +103,7 @@ export default function UploadModal({ onClose }) {
   }
 
   return (
-    <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-overlay">
       <div className="modal">
         <div className="modal-header">
           <h2 className="modal-title">Thêm bài kinh mới</h2>
@@ -174,7 +186,6 @@ export default function UploadModal({ onClose }) {
         </div>
 
         <div className="modal-actions">
-          <button className="btn btn-sm btn-ghost" onClick={onClose}>Hủy</button>
           <button
             className="btn btn-sm btn-primary"
             onClick={handleSubmit}
