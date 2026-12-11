@@ -6,8 +6,47 @@ import { createLocalStore } from './server/suttaStore.js'
 import { createBackupApi } from './server/backupApi.js'
 import { createAccountApi } from './server/accountApi.js'
 
+const mermaidParserRuntime = '\0sutta:mermaid-parser-runtime'
+const mermaidRuntimeExports = [
+  '__name',
+  'AbstractAstReflection',
+  'loadGrammarFromJson',
+  'DefaultValueConverter',
+  'DefaultTokenBuilder',
+  'createDefaultCoreModule',
+  'createDefaultSharedCoreModule',
+  'inject',
+  'EmptyFileSystem',
+  'lib_exports',
+].join(', ')
+
+function splitMermaidParser() {
+  let runtime
+  return {
+    name: 'sutta-split-mermaid-parser',
+    apply: 'build',
+    resolveId(id) {
+      if (id === mermaidParserRuntime) return id
+    },
+    load(id) {
+      if (id === mermaidParserRuntime) return runtime
+    },
+    transform(source, id) {
+      if (!id.includes('/@mermaid-js/parser/dist/chunks/mermaid-parser.core/')) return
+      // The published module bundles Langium and the generated Mermaid syntax in a single file.
+      const syntaxStart = source.indexOf('\n// src/language/generated/ast.ts')
+      if (syntaxStart === -1) return
+      runtime = source.slice(0, syntaxStart) + `\nexport { ${mermaidRuntimeExports} };\n`
+      return {
+        code: `import { ${mermaidRuntimeExports} } from ${JSON.stringify(mermaidParserRuntime)};\n${source.slice(syntaxStart)}`,
+        map: null,
+      }
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), {
+  plugins: [react(), splitMermaidParser(), {
     name: 'sutta-local-api',
     configureServer(server) {
       const env = loadEnv(mode, server.config.root, ['SUTTA_', 'UPSTASH_', 'GOOGLE_'])
@@ -30,4 +69,13 @@ export default defineConfig(({ mode }) => ({
     },
   }],
   base: './',
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'mermaid-parser-runtime', test: id => id === mermaidParserRuntime }],
+        },
+      },
+    },
+  },
 }))

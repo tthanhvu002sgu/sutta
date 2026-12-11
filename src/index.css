@@ -1114,6 +1114,13 @@ html, body, #root {
   color: var(--text);
 }
 
+.summary-load-status {
+  padding: 20px 0;
+  color: var(--text-muted);
+  font-family: var(--ui-font);
+  font-size: var(--text-sm);
+}
+
 .summary-editor {
   height: 400px;
   min-height: 160px;

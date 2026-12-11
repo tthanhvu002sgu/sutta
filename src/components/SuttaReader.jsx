@@ -1,10 +1,5 @@
-import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import { Component, Suspense, lazy, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import DOMPurify from 'dompurify';
-import remarkMath from 'remark-math';
-import remarkGfm from 'remark-gfm';
-import rehypeKatex from 'rehype-katex';
-import 'katex/dist/katex.min.css';
 import { set as setStore, del as delStore } from 'idb-keyval';
 import { readBrowserAudio } from '../data/browserLibrary';
 import { useApp } from '../context/AppContext';
@@ -12,9 +7,8 @@ import { renderMarkdownInHtml } from '../utils/markdownHtml';
 import { useMermaidReader } from '../utils/mermaidReader';
 import { migrateSuttaToHtml, readerHtml } from '../utils/readerHtml';
 import { createTextIndex, locatePassage } from '../utils/passages';
-import { getSummaryImageSource, insertSummaryImages, isSummaryImageSource, readSummaryImage } from '../utils/summaryImages';
+import { insertSummaryImages, isSummaryImageSource, readSummaryImage } from '../utils/summaryImages';
 import { SavePassage } from './PassageLibrary';
-import SummaryEditor from './SummaryEditor';
 import PodcastPlayer from './PodcastPlayer';
 import {
   IconHeadphones,
@@ -26,6 +20,33 @@ import {
   IconChevronLeft,
   IconChevronRight,
 } from './Icons';
+
+const SummaryEditor = lazy(() => import('./SummaryEditor'));
+const MarkdownSummary = lazy(() => import('./MarkdownSummary'));
+
+class SummaryBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="summary-load-status" role="alert">
+          <p>Không tải được bản giải thích.</p>
+          <button className="btn btn-sm" onClick={() => window.location.reload()}>Tải lại trang</button>
+        </div>
+      );
+    }
+    return (
+      <Suspense fallback={<div className="summary-load-status" role="status">Đang tải bản giải thích…</div>}>
+        {this.props.children}
+      </Suspense>
+    );
+  }
+}
 
 function AnnotationPopup({ annotationId, initialWord, isStandalone, suttaId, onClose, onRemoveMark }) {
   const { addAnnotation, removeAnnotation, activeSutta } = useApp();
@@ -612,65 +633,6 @@ function calculateReadingTime(sutta) {
   const minutes = Math.max(1, Math.round(words / 200));
   return { minutes, words };
 }
-
-const summaryBlocks = {
-  pre({ node, children }) {
-    const languages = node.children[0]?.properties?.className;
-    const isMermaid = languages?.some(language => language.toLowerCase() === 'language-mermaid');
-    const pre = <pre>{children}</pre>;
-    return isMermaid ? <div className="sutta-mermaid">{pre}</div> : pre;
-  },
-};
-
-function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
-  const fileInput = useRef(null);
-  const [failedSource, setFailedSource] = useState(null);
-  const localOnly = /^(?:sutta-image:|file:|blob:|[a-z]:(?:[\\/]|%5c)|%5c%5c)/i.test(url);
-  const relative = Boolean(url) && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
-  const canAttach = localOnly || relative;
-  const source = getSummaryImageSource(images, url) || (isSummaryImageSource(url) ? url : '')
-    || (localOnly ? '' : defaultUrlTransform(url));
-
-  if (source && failedSource !== source) {
-    return <img src={source} alt={alt} title={title} onError={() => setFailedSource(source)} />;
-  }
-  if (!canAttach) return alt || null;
-
-  return (
-    <span>
-      {alt || 'Ảnh trong Markdown'}{' '}
-      <button type="button" className="btn btn-sm" onClick={event => {
-        event.preventDefault();
-        fileInput.current.click();
-      }}>
-        Chọn tệp ảnh
-      </button>
-      <input ref={fileInput} type="file" accept="image/*" hidden onChange={event => {
-        const file = event.currentTarget.files[0];
-        event.currentTarget.value = '';
-        if (file) onAttach(url, file);
-      }} />
-    </span>
-  );
-}
-
-function summaryUrlTransform(url, attribute, node) {
-  // The image component validates its source and can recover local references.
-  if (node.tagName === 'img' && attribute === 'src') return url;
-  return defaultUrlTransform(url);
-}
-
-const MarkdownSummary = memo(function MarkdownSummary({ content, images, onAttach }) {
-  const ref = useRef(null);
-  useMermaidReader(ref);
-
-  const components = useMemo(() => ({
-    ...summaryBlocks,
-    img: ({ src = '', alt, title }) => <SummaryPreviewImage url={src} alt={alt} title={title} images={images} onAttach={onAttach} />,
-  }), [images, onAttach]);
-
-  return <div ref={ref}><ReactMarkdown components={components} urlTransform={summaryUrlTransform} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
-});
 
 function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, suttaId }) {
   const barRef = useRef(null);
@@ -1433,19 +1395,23 @@ export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile
   const renderTextOrSummary = () => (
     showSummary ? (
       isEditingSummary ? (
-        <SummaryEditor
-          key={sutta.id}
-          value={localSummary}
-          images={sutta.summaryImages}
-          onChange={handleSummaryChange}
-          onBlur={handleSummaryBlur}
-          onDetachedPaste={handleDetachedSummaryPaste}
-          onPasteError={() => showToast('Không thể dán ảnh từ bộ nhớ tạm.')}
-        />
+        <SummaryBoundary key={sutta.id}>
+          <SummaryEditor
+            value={localSummary}
+            images={sutta.summaryImages}
+            onChange={handleSummaryChange}
+            onBlur={handleSummaryBlur}
+            onDetachedPaste={handleDetachedSummaryPaste}
+            onPasteError={() => showToast('Không thể dán ảnh từ bộ nhớ tạm.')}
+          />
+        </SummaryBoundary>
       ) : (
         <div className="markdown-body" style={{ fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6 }}>
           {sutta.summaryContent ? (
-            <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} onAttach={handleAttachSummaryImage} />
+            <SummaryBoundary key={sutta.id}>
+              <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} onAttach={handleAttachSummaryImage}
+                onLayout={calculatePagination} />
+            </SummaryBoundary>
           ) : (
             <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
               Chưa có nội dung. Bấm "Sửa" để dán bản giải thích vào đây.
