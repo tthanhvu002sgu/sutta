@@ -1,5 +1,6 @@
 import { useState, useMemo, memo } from 'react';
 import { useApp } from '../context/AppContext';
+import ResponsivePanel from './ResponsivePanel';
 import {
   IconDharma,
   IconClose,
@@ -18,7 +19,7 @@ function creationTime(sutta) {
   return Number.isNaN(time) ? -Infinity : time;
 }
 
-function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
+function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
   const { suttas, activeSuttaId, setActiveSuttaId, deleteSutta, setView, view, settings, updateSetting } = useApp();
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState(false);
@@ -40,8 +41,8 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
 
   return (
     <>
-      {mobileOpen && <div className="sidebar-overlay" onClick={onCloseMobile} />}
-      <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}>
+      <ResponsivePanel as="aside" id="sutta-library" className={`sidebar${collapsed && !compact ? ' collapsed' : ''}`}
+        compact={compact} open={mobileOpen} onClose={onCloseMobile} label="Thư viện kinh" inert={!compact && collapsed}>
         <div className="sidebar-header">
           <div className="sidebar-logo">
             <span className="sidebar-logo-mark">
@@ -52,7 +53,7 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
               <span className="sidebar-brand-sub">Annotator</span>
             </div>
           </div>
-          <button className="icon-btn mobile-close-btn" onClick={onCloseMobile} title="Đóng menu" aria-label="Đóng menu">
+          <button className="icon-btn mobile-close-btn" onClick={onCloseMobile} title="Đóng thư viện" aria-label="Đóng thư viện">
             <IconClose size={16} />
           </button>
           <button
@@ -98,7 +99,7 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
             <button
               type="button"
               className="sidebar-tool-btn"
-              onClick={() => { onLibrary('search'); if (onCloseMobile) onCloseMobile(); }}
+              onClick={() => onLibrary('search')}
               title="Tìm câu toàn thư viện"
             >
               <IconSearch size={13} />
@@ -107,7 +108,7 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
             <button
               type="button"
               className="sidebar-tool-btn"
-              onClick={() => { onLibrary('notebook'); if (onCloseMobile) onCloseMobile(); }}
+              onClick={() => onLibrary('notebook')}
               title="Sổ tay trích đoạn"
             >
               <IconNotes size={13} />
@@ -142,19 +143,23 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
             <div
               key={sutta.id}
               className={`sidebar-item${activeSuttaId === sutta.id && view === 'reader' ? ' active' : ''}`}
-              onClick={() => { setActiveSuttaId(sutta.id); setView('reader'); if (onCloseMobile) onCloseMobile(); }}
               id={`sidebar-item-${sutta.id}`}
             >
-              <div className="sidebar-item-body">
-                <div className="sidebar-item-title">{sutta.title}</div>
-                {sutta.subtitle && <div className="sidebar-item-meta">{sutta.subtitle}</div>}
-              </div>
+              <button
+                type="button"
+                className="sidebar-item-body"
+                aria-current={activeSuttaId === sutta.id && view === 'reader' ? 'page' : undefined}
+                onClick={() => { setActiveSuttaId(sutta.id); setView('reader'); onCloseMobile(); }}
+              >
+                <span className="sidebar-item-title">{sutta.title}</span>
+                {sutta.subtitle && <span className="sidebar-item-meta">{sutta.subtitle}</span>}
+              </button>
               <div className="sidebar-item-actions">
                 <button
                   className="icon-btn"
                   title="Xóa bài kinh"
                   aria-label="Xóa bài kinh"
-                  onClick={e => { e.stopPropagation(); if (window.confirm('Xóa kinh này?')) deleteSutta(sutta.id); }}
+                  onClick={() => { if (window.confirm('Xóa kinh này?')) deleteSutta(sutta.id); }}
                 >
                   <IconClose size={13} />
                 </button>
@@ -166,14 +171,15 @@ function Sidebar({ onLibrary, onUpload, mobileOpen, onCloseMobile }) {
         <div className="sidebar-footer">
           <button
             className={`sidebar-footer-btn${view === 'settings' ? ' active' : ''}`}
-            onClick={() => { setView(view === 'settings' ? 'reader' : 'settings'); if (onCloseMobile) onCloseMobile(); }}
+            onClick={() => { setView(view === 'settings' ? 'reader' : 'settings'); onCloseMobile(); }}
+            aria-current={view === 'settings' ? 'page' : undefined}
             id="btn-settings"
           >
             <IconSettings size={15} />
             <span>Cài đặt</span>
           </button>
         </div>
-      </aside>
+      </ResponsivePanel>
       {collapsed && (
         <button
           className="sidebar-reopen-btn desktop-collapse-btn"

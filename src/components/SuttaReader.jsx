@@ -81,7 +81,7 @@ function AnnotationPopup({ annotationId, initialWord, isStandalone, suttaId, onC
               value={word}
               onChange={e => setWord(e.target.value)}
               placeholder="Ví dụ: Ý nghĩa đoạn kinh, Khái niệm Nghiệp..."
-              style={{ fontSize: 13, padding: '8px 10px' }}
+              style={{ padding: '8px 10px' }}
             />
           </div>
         )}
@@ -94,10 +94,10 @@ function AnnotationPopup({ annotationId, initialWord, isStandalone, suttaId, onC
             value={note}
             onChange={e => setNote(e.target.value)}
             placeholder="Nhập nội dung giải thích, chú giải..."
-            style={{ minHeight: 110, fontSize: 14 }}
+            style={{ minHeight: 110 }}
             onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) handleSave(); }}
           />
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>Nhấn Ctrl + Enter để lưu nhanh</div>
+          <div className="desktop-only" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>Nhấn Ctrl + Enter để lưu nhanh</div>
         </div>
         <div className="modal-actions">
           {existing && (
@@ -119,7 +119,7 @@ function AnnotationTooltip({ annotation, x, y, pinned, onClose, onEdit, annotati
 
   const style = {
     position: 'fixed',
-    left: Math.min(x, window.innerWidth - 340),
+    left: Math.max(8, Math.min(x, window.innerWidth - 348)),
     top: y,
     zIndex: 1000,
   };
@@ -737,14 +737,13 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 }
 
 
-export default function SuttaReader({ sutta, passageTarget, finishJump }) {
+export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
   const { showToast, annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
   const { account, browserPrefix } = useApp();
   const audioCacheKey = account ? `sutta-account-audio:${account.id}:${sutta.id}` : `${browserPrefix}audio-${sutta.id}`;
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
-  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [findReplace, setFindReplace] = useState({ visible: false, findText: '', focusReplace: false });
   const scrollAreaRef = useRef();
   
@@ -1065,10 +1064,12 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     if (!isPagedMode || (showSummary && isEditingSummary)) return;
 
     const handleKeyDown = (e) => {
+      if (document.querySelector('dialog:modal')) return;
       const active = document.activeElement;
       if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
         return;
       }
+      if (e.key === ' ' && active?.closest('button, a[href]')) return;
 
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
         e.preventDefault();
@@ -1248,17 +1249,11 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
     }));
   }, []);
 
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth <= 768);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
   const isPopupMode = settings.annotationDisplay !== 'sidebar';
 
   useEffect(() => {
     const handleKey = (e) => {
-      if (e.key === 'Escape' && showSummary) {
+      if (e.key === 'Escape' && showSummary && !document.querySelector('dialog:modal')) {
         setShowSummary(false);
       }
     };
@@ -1426,7 +1421,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
               <IconLink size={13} />
               <span>Chia sẻ</span>
             </button>
-            <button className="btn btn-sm btn-ghost" onClick={() => setShowSummary(false)}>
+            <button className="btn btn-sm btn-ghost summary-close-btn" onClick={() => setShowSummary(false)}>
               Đóng
             </button>
           </div>
@@ -1470,6 +1465,10 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
         onShowTooltip={(data) => {
           if (!isPopupMode) {
             if (data && data.pinned) {
+              if (isMobile) {
+                onOpenAnnotation(data.annotationId);
+                return;
+              }
               const sidebarItem = document.getElementById(`sidebar-anno-${data.annotationId}`);
               if (sidebarItem) {
                 sidebarItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1558,6 +1557,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
               className="btn btn-sm btn-ghost paged-nav-btn" 
               onClick={() => goToPage(currentPage - 1)}
               disabled={currentPage <= 1}
+              aria-label="Trang trước"
             >
               <IconChevronLeft size={14} />
               <span>Trang trước</span>
@@ -1581,6 +1581,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
                     goToPage(Number(e.target.value), true);
                   }}
                   className="paged-slider"
+                  aria-label="Đến trang"
                   title={`Kéo để đến trang 1 - ${totalPages}`}
                 />
               )}
@@ -1590,6 +1591,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump }) {
               className="btn btn-sm btn-ghost paged-nav-btn" 
               onClick={() => goToPage(currentPage + 1)}
               disabled={currentPage >= totalPages}
+              aria-label="Trang sau"
             >
               <span>Trang sau</span>
               <IconChevronRight size={14} />

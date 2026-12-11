@@ -7,9 +7,10 @@ import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
 import Settings from './components/Settings';
 import UploadModal from './components/UploadModal';
+import ResponsivePanel from './components/ResponsivePanel';
 import { escapeHtml } from './utils/markdownHtml';
 import {
-  IconMenu,
+  IconSettings,
   IconFocus,
   IconBookOpen,
   IconNotes,
@@ -24,12 +25,15 @@ import {
   IconDownload,
   IconLink,
   IconClose,
+  IconChevronLeft,
   IconPlus,
   IconEdit,
   IconTrash,
   IconDharma,
   IconFileText,
 } from './components/Icons';
+
+const compactReaderQuery = '(max-width: 768px), (max-height: 500px) and (pointer: coarse)';
 
 function AppShell() {
   const { setActiveSuttaId, setView, activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
@@ -39,7 +43,7 @@ function AppShell() {
   const finishJump = useCallback(() => setPassageTarget(null), []);
   function openPassage(suttaId, passage) {
     setLibraryMode(null);
-    setMobileSidebarOpen(false);
+    closeMobilePanel();
     setAutoScroll(false);
     setActiveSuttaId(suttaId);
     setShowSummary(false);
@@ -51,12 +55,35 @@ function AppShell() {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [exportMenuPos, setExportMenuPos] = useState({ top: 0, left: 0 });
   const exportBtnRef = useRef(null);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [mobileRightSidebarOpen, setMobileRightSidebarOpen] = useState(false);
+  const [isCompact, setIsCompact] = useState(() => window.matchMedia(compactReaderQuery).matches);
+  const [mobilePanel, setMobilePanel] = useState(null);
+  const [noteTarget, setNoteTarget] = useState(null);
+  const closeMobilePanel = useCallback(() => {
+    setMobilePanel(null);
+    setNoteTarget(null);
+  }, [setMobilePanel, setNoteTarget]);
 
-  const onCloseMobileRightSidebar = useCallback(() => {
-    setMobileRightSidebarOpen(false);
-  }, []);
+  useEffect(() => {
+    const viewport = window.matchMedia(compactReaderQuery);
+    function resize(event) {
+      setIsCompact(event.matches);
+      closeMobilePanel();
+    }
+    viewport.addEventListener('change', resize);
+    return () => viewport.removeEventListener('change', resize);
+  }, [closeMobilePanel]);
+
+  function openAnnotations(annotationId = null) {
+    setNoteTarget(annotationId);
+    setMobilePanel('notes');
+  }
+
+  useEffect(() => {
+    if (!isCompact || mobilePanel !== 'notes' || !noteTarget) return;
+    const card = document.getElementById(`sidebar-anno-${noteTarget}`);
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.querySelector('.anno-card-content')?.focus({ preventScroll: true });
+  }, [isCompact, mobilePanel, noteTarget]);
 
   const toggleExportMenu = useCallback(() => {
     if (!showExportMenu && exportBtnRef.current) {
@@ -116,6 +143,7 @@ function AppShell() {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (document.querySelector('dialog:modal')) return;
       if (e.key === 'F11' || e.code === 'F11') {
         e.preventDefault();
         setIsDeepMode(prev => !prev);
@@ -133,6 +161,17 @@ function AppShell() {
   const annotationCount = activeSutta
     ? Object.keys(activeSutta.annotations || {}).length
     : 0;
+  const hasReader = view === 'reader' && Boolean(activeSutta);
+
+  function openLibrary(mode) {
+    closeMobilePanel();
+    setLibraryMode(mode);
+  }
+
+  function openUpload() {
+    closeMobilePanel();
+    setShowUpload(true);
+  }
 
   const handleExportHtml = () => {
     if (!activeSutta) return;
@@ -394,14 +433,26 @@ function AppShell() {
     <div className={`app${isDeepMode ? ' deep-mode' : ''}`}>
       {isDeepMode && (
         <div className="deep-mode-floating-bar">
-          <button
-            className={`btn btn-sm ${showRightSidebar ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setShowRightSidebar(!showRightSidebar)}
-            title={showRightSidebar ? 'Ẩn khung chú giải' : 'Hiện khung chú giải'}
-          >
-            <IconNotes size={14} />
-            <span>{showRightSidebar ? 'Chú giải: Bật' : 'Chú giải: Tắt'}</span>
-          </button>
+          {isCompact && autoScroll && (
+            <button className="icon-btn mobile-pause-btn" onClick={() => setAutoScroll(false)} aria-label="Dừng tự cuộn">
+              <IconPause size={16} />
+            </button>
+          )}
+          {hasReader && (isCompact ? (
+            <button className="btn btn-sm btn-ghost" onClick={() => openAnnotations()} aria-haspopup="dialog" aria-controls="reader-notes">
+              <IconNotes size={16} />
+              <span>Chú giải</span>
+            </button>
+          ) : (
+            <button
+              className={`btn btn-sm ${showRightSidebar ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setShowRightSidebar(!showRightSidebar)}
+              title={showRightSidebar ? 'Ẩn khung chú giải' : 'Hiện khung chú giải'}
+            >
+              <IconNotes size={14} />
+              <span>{showRightSidebar ? 'Chú giải: Bật' : 'Chú giải: Tắt'}</span>
+            </button>
+          ))}
           <button
             className="btn btn-sm btn-primary"
             onClick={() => setIsDeepMode(false)}
@@ -414,19 +465,27 @@ function AppShell() {
       )}
 
       {libraryMode && <PassageLibrary mode={libraryMode} close={() => setLibraryMode(null)} open={openPassage} />}
-      <Sidebar onLibrary={setLibraryMode} onUpload={() => { setShowUpload(true); setMobileSidebarOpen(false); }} mobileOpen={mobileSidebarOpen} onCloseMobile={() => setMobileSidebarOpen(false)} />
+      <Sidebar onLibrary={openLibrary} onUpload={openUpload} compact={isCompact}
+        mobileOpen={mobilePanel === 'library'} onCloseMobile={closeMobilePanel} />
 
       <div className="main">
         {/* Top bar */}
         <header className="topbar">
-          <button className="icon-btn mobile-menu-btn" onClick={() => setMobileSidebarOpen(true)} title="Mở danh sách kinh" aria-label="Mở danh sách kinh">
-            <IconMenu size={18} />
-          </button>
+          {isCompact && (view === 'settings' ? (
+            <button className="icon-btn mobile-menu-btn" onClick={() => setView('reader')} aria-label="Quay về bài đọc">
+              <IconChevronLeft size={22} />
+            </button>
+          ) : (
+            <button className="icon-btn mobile-menu-btn" onClick={() => setMobilePanel('library')}
+              aria-label="Mở thư viện kinh" aria-haspopup="dialog" aria-controls="sutta-library">
+              <IconBookOpen size={21} />
+            </button>
+          ))}
           <div className="topbar-title">
             {view === 'settings' ? 'Cài đặt chung' : activeSutta?.title || 'Sutta Annotator'}
           </div>
 
-          {authEnabled && (
+          {!isCompact && authEnabled && (
             <button
               className="topbar-action-btn account-topbar"
               onClick={account ? () => setView('settings') : signIn}
@@ -436,18 +495,19 @@ function AppShell() {
             </button>
           )}
 
-          {view === 'reader' && activeSutta && (
+          {isCompact && hasReader && (
+            <button className="icon-btn mobile-tools-btn" onClick={() => setMobilePanel('tools')}
+              aria-label="Tùy chọn đọc" aria-haspopup="dialog" aria-controls="reader-tools">
+              <IconSettings size={20} />
+            </button>
+          )}
+
+          {!isCompact && hasReader && (
             <div className="topbar-actions">
               {annotationCount > 0 && (
                 <button
                   className="topbar-anno-count"
-                  onClick={() => {
-                    if (window.innerWidth <= 768) {
-                      setMobileRightSidebarOpen(true);
-                    } else {
-                      setShowRightSidebar(!showRightSidebar);
-                    }
-                  }}
+                  onClick={() => setShowRightSidebar(!showRightSidebar)}
                   title="Xem danh sách chú giải"
                 >
                   {annotationCount} chú giải
@@ -476,45 +536,78 @@ function AppShell() {
           )}
         </header>
 
-        {/* Reader Utility Bar */}
-        {view === 'reader' && activeSutta && (
-          <div className="toolbar" role="toolbar" aria-label="Công cụ đọc kinh">
+        {isCompact && hasReader && !isDeepMode && (
+          <div className="mobile-reader-nav">
+            <div className="segmented-control" role="group" aria-label="Nội dung bài đọc">
+              <button className={`segmented-option${!showSummary ? ' active' : ''}`} aria-pressed={!showSummary}
+                onClick={() => setShowSummary(false)}>Bản kinh</button>
+              <button className={`segmented-option${showSummary ? ' active' : ''}`} aria-pressed={showSummary}
+                onClick={() => setShowSummary(true)}>Giải thích</button>
+            </div>
+            <button className="tbar-btn mobile-notes-btn" onClick={() => openAnnotations()}
+              aria-haspopup="dialog" aria-controls="reader-notes">
+              <IconNotes size={16} />
+              <span>Chú giải</span>
+              {annotationCount > 0 && <span className="mobile-note-count">{annotationCount}</span>}
+            </button>
+            {autoScroll && (
+              <button className="icon-btn" onClick={() => setAutoScroll(false)} aria-label="Dừng tự cuộn">
+                <IconPause size={16} />
+              </button>
+            )}
+          </div>
+        )}
+
+        {hasReader && (
+          <ResponsivePanel id="reader-tools" className="toolbar" label={isCompact ? 'Tùy chọn đọc' : 'Công cụ đọc kinh'}
+            compact={isCompact} open={mobilePanel === 'tools'} onClose={closeMobilePanel}>
+            {isCompact && (
+              <header className="mobile-tools-header">
+                <h2>Tùy chọn đọc</h2>
+                <button className="icon-btn" onClick={closeMobilePanel} aria-label="Đóng tùy chọn đọc"><IconClose size={18} /></button>
+              </header>
+            )}
             {/* View modes */}
             <div className="toolbar-cluster">
               <button
                 className={`tbar-btn ${isDeepMode ? 'active' : ''}`}
-                onClick={() => setIsDeepMode(!isDeepMode)}
+                onClick={() => { closeMobilePanel(); setIsDeepMode(!isDeepMode); }}
                 title="Chế độ đọc tập trung (F11)"
                 id="toolbar-deep-mode"
               >
                 <IconFocus size={14} />
                 <span>Tập trung</span>
               </button>
-              <button
-                className={`tbar-btn ${showSummary ? 'active' : ''}`}
-                onClick={() => setShowSummary(!showSummary)}
-                title={showSummary ? 'Quay lại bản kinh gốc' : 'Xem bản giải thích hoặc tóm tắt'}
-              >
-                <IconBookOpen size={14} />
-                <span>Giải thích</span>
-              </button>
-              <button
-                className={`tbar-btn ${showRightSidebar ? 'active' : ''}`}
-                onClick={() => setShowRightSidebar(!showRightSidebar)}
-                title={showRightSidebar ? 'Ẩn khung chú giải' : 'Hiện khung chú giải'}
-                id="toolbar-toggle-right-sidebar"
-              >
-                <IconNotes size={14} />
-                <span>Chú giải</span>
-              </button>
+              {!isCompact && (
+                <>
+                  <button
+                    className={`tbar-btn ${showSummary ? 'active' : ''}`}
+                    onClick={() => setShowSummary(!showSummary)}
+                    title={showSummary ? 'Quay lại bản kinh gốc' : 'Xem bản giải thích hoặc tóm tắt'}
+                  >
+                    <IconBookOpen size={14} />
+                    <span>Giải thích</span>
+                  </button>
+                  <button
+                    className={`tbar-btn ${showRightSidebar ? 'active' : ''}`}
+                    onClick={() => setShowRightSidebar(!showRightSidebar)}
+                    title={showRightSidebar ? 'Ẩn khung chú giải' : 'Hiện khung chú giải'}
+                    id="toolbar-toggle-right-sidebar"
+                  >
+                    <IconNotes size={14} />
+                    <span>Chú giải</span>
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="toolbar-sep" />
 
             {/* Reading mode segmented toggle */}
-            <div className="segmented-control" role="radiogroup" aria-label="Chế độ đọc">
+            <div className="segmented-control" role="group" aria-label="Chế độ đọc">
               <button
                 className={`segmented-option ${settings.readingMode !== 'paged' ? 'active' : ''}`}
+                aria-pressed={settings.readingMode !== 'paged'}
                 onClick={() => updateSetting('readingMode', 'scroll')}
                 title="Cuộn dọc liên tục"
                 id="toolbar-mode-scroll"
@@ -524,6 +617,7 @@ function AppShell() {
               </button>
               <button
                 className={`segmented-option ${settings.readingMode === 'paged' ? 'active' : ''}`}
+                aria-pressed={settings.readingMode === 'paged'}
                 onClick={() => updateSetting('readingMode', 'paged')}
                 title="Lật từng trang như đọc sách"
                 id="toolbar-mode-paged"
@@ -539,12 +633,14 @@ function AppShell() {
             <div className="toolbar-cluster">
               <button
                 className={`tbar-btn ${settings.markdownEnabled !== false ? 'active' : ''}`}
+                aria-pressed={settings.markdownEnabled !== false}
+                aria-label="Định dạng Markdown"
                 onClick={() => updateSetting('markdownEnabled', settings.markdownEnabled === false)}
                 title={settings.markdownEnabled !== false ? 'Đang bật định dạng Markdown (nhấn để chuyển văn bản thuần)' : 'Đang xem văn bản thuần (nhấn để bật định dạng Markdown)'}
                 id="toolbar-toggle-markdown"
               >
                 <IconMarkdown size={14} />
-                <span>MD</span>
+                <span>{isCompact ? 'Markdown' : 'MD'}</span>
               </button>
 
               <button
@@ -571,13 +667,15 @@ function AppShell() {
               )}
             </div>
 
-            <div style={{ flex: 1 }} />
+            {!isCompact && <div style={{ flex: 1 }} />}
 
             {/* Appearance controls */}
-            <div className="toolbar-cluster">
-              <div className="segmented-control" role="radiogroup" aria-label="Chủ đề màu">
+            {isCompact && <h3 className="mobile-tools-section-title">Giao diện</h3>}
+            <div className="toolbar-cluster toolbar-appearance">
+              <div className="segmented-control" role="group" aria-label="Chủ đề màu">
                 <button
                   className={`segmented-option segmented-icon ${settings.theme === 'light' || !settings.theme ? 'active' : ''}`}
+                  aria-pressed={settings.theme === 'light' || !settings.theme}
                   onClick={() => updateSetting('theme', 'light')}
                   title="Giao diện sáng"
                   aria-label="Giao diện sáng"
@@ -586,6 +684,7 @@ function AppShell() {
                 </button>
                 <button
                   className={`segmented-option segmented-icon ${settings.theme === 'sepia' ? 'active' : ''}`}
+                  aria-pressed={settings.theme === 'sepia'}
                   onClick={() => updateSetting('theme', 'sepia')}
                   title="Giao diện giấy ấm (Sepia)"
                   aria-label="Giao diện giấy ấm"
@@ -594,6 +693,7 @@ function AppShell() {
                 </button>
                 <button
                   className={`segmented-option segmented-icon ${settings.theme === 'dark' ? 'active' : ''}`}
+                  aria-pressed={settings.theme === 'dark'}
                   onClick={() => updateSetting('theme', 'dark')}
                   title="Giao diện tối"
                   aria-label="Giao diện tối"
@@ -657,11 +757,24 @@ function AppShell() {
                 style={{ position: 'absolute', opacity: 0, width: 0, height: 0 }}
               />
             </div>
-          </div>
+            {isCompact && (
+              <div className="mobile-tools-actions">
+                <button className="btn btn-sm btn-ghost" onClick={() => { closeMobilePanel(); copyShareUrl(true); }}>
+                  <IconLink size={16} /> Sao chép liên kết
+                </button>
+                <h3 className="mobile-tools-section-title">Xuất file kèm chú thích</h3>
+                <div className="mobile-export-options">
+                  <button className="btn btn-sm" onClick={() => { closeMobilePanel(); handleExportHtml(); }}>HTML</button>
+                  <button className="btn btn-sm" onClick={() => { closeMobilePanel(); handleExportMd(); }}>Markdown</button>
+                  <button className="btn btn-sm" onClick={() => { closeMobilePanel(); handleExportTxt(); }}>Văn bản</button>
+                </div>
+              </div>
+            )}
+          </ResponsivePanel>
         )}
 
         {/* Export dropdown menu rendered via Portal to document.body so toolbar overflow never clips it */}
-        {showExportMenu && createPortal(
+        {!isCompact && showExportMenu && createPortal(
           <>
             <div
               style={{ position: 'fixed', inset: 0, zIndex: 9998, background: 'transparent' }}
@@ -700,15 +813,16 @@ function AppShell() {
         {view === 'settings' ? (
           <Settings />
         ) : activeSutta ? (
-          <SuttaReader sutta={activeSutta} passageTarget={passageTarget} finishJump={finishJump} />
+          <SuttaReader sutta={activeSutta} passageTarget={passageTarget} finishJump={finishJump}
+            isMobile={isCompact} onOpenAnnotation={openAnnotations} />
         ) : (
           <div className="empty-state">
             <div className="empty-state-icon"><IconDharma size={44} /></div>
             <h1 className="empty-state-title">Sutta Annotator</h1>
             <p className="empty-state-desc">
-              Chọn một bài kinh ở danh sách bên trái, hoặc thêm bài kinh mới để bắt đầu đọc và chú giải.
+              Mở thư viện để chọn bài kinh, hoặc thêm bài mới để bắt đầu đọc và chú giải.
             </p>
-            <button className="btn btn-primary" onClick={() => setShowUpload(true)}>
+            <button className="btn btn-primary" onClick={openUpload}>
               <IconPlus size={15} />
               <span>Thêm bài kinh đầu tiên</span>
             </button>
@@ -716,22 +830,26 @@ function AppShell() {
         )}
       </div>
 
-      {view === 'reader' && activeSutta && (settings.annotationDisplay === 'sidebar' || showRightSidebar) && (
+      {hasReader && (isCompact || settings.annotationDisplay === 'sidebar' || showRightSidebar) && (
         <>
-          <div
+          {!isCompact && <div
             className="resizer-right desktop-only"
             onMouseDown={startResizingRight}
-          />
-          {mobileRightSidebarOpen && <div className="sidebar-overlay right-sidebar-overlay" onClick={() => setMobileRightSidebarOpen(false)} />}
-          <aside className={`sidebar right-sidebar${mobileRightSidebarOpen ? ' mobile-open' : ''}`} style={{ width: rightSidebarWidth, minWidth: rightSidebarWidth }}>
+          />}
+          <ResponsivePanel as="aside" id="reader-notes" className="sidebar right-sidebar" label="Chú giải"
+            compact={isCompact} open={mobilePanel === 'notes'} onClose={closeMobilePanel}
+            style={isCompact ? undefined : { width: rightSidebarWidth, minWidth: rightSidebarWidth }}>
             <div className="sidebar-header right-sidebar-header">
-              <button className="icon-btn mobile-close-btn right-sidebar-close" onClick={() => setMobileRightSidebarOpen(false)} aria-label="Đóng khung chú giải">
+              <button className="icon-btn mobile-close-btn right-sidebar-close" onClick={closeMobilePanel} aria-label="Đóng khung chú giải">
                 <IconClose size={16} />
               </button>
               <div className="right-sidebar-title">Chú giải</div>
               <button
                 className="btn btn-sm btn-primary"
-                onClick={() => window.dispatchEvent(new CustomEvent('create-standalone-annotation'))}
+                onClick={() => {
+                  closeMobilePanel();
+                  window.dispatchEvent(new CustomEvent('create-standalone-annotation'));
+                }}
                 title="Thêm chú giải tự do (không cần bôi đen văn bản)"
                 style={{ marginLeft: 'auto' }}
               >
@@ -743,12 +861,12 @@ function AppShell() {
               <RightSidebarAnnotations
                 annotations={activeSutta.annotations}
                 suttaId={activeSutta.id}
-                onCloseMobile={onCloseMobileRightSidebar}
+                onCloseMobile={closeMobilePanel}
                 removeAnnotation={removeAnnotation}
                 updateSutta={updateSutta}
               />
             </div>
-          </aside>
+          </ResponsivePanel>
         </>
       )}
 
@@ -786,34 +904,36 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
             key={id}
             id={`sidebar-anno-${id}`}
             className="anno-card"
-            onClick={() => {
-              if (isStandalone) {
-                window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone: true } }));
-              } else {
-                const mark = document.querySelector(`mark[data-annotation-id="${id}"]`);
-                if (mark) {
-                  mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  const originalBg = mark.style.background;
-                  mark.style.background = 'color-mix(in srgb, var(--annotation-color) 25%, transparent)';
-                  setTimeout(() => mark.style.background = originalBg, 1500);
-                  if (window.innerWidth <= 768 && onCloseMobile) {
-                    onCloseMobile();
-                  }
-                }
-              }
-            }}
           >
-            <div className="anno-card-word">
-              {isStandalone ? (anno.word || 'Chú giải chung') : anno.word}
-            </div>
-            <div className="anno-card-note">
-              {anno.note}
-            </div>
+            <button
+              type="button"
+              className="anno-card-content"
+              onClick={() => {
+                if (isStandalone) {
+                  onCloseMobile();
+                  window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone: true } }));
+                  return;
+                }
+
+                const mark = document.querySelector(`mark[data-annotation-id="${CSS.escape(id)}"]`);
+                if (!mark) return;
+                onCloseMobile();
+                mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                const originalBg = mark.style.background;
+                mark.style.background = 'color-mix(in srgb, var(--annotation-color) 25%, transparent)';
+                setTimeout(() => mark.style.background = originalBg, 1500);
+              }}
+            >
+              <span className="anno-card-word">
+                {isStandalone ? (anno.word || 'Chú giải chung') : anno.word}
+              </span>
+              <span className="anno-card-note">{anno.note}</span>
+            </button>
             <div className="anno-card-actions">
               <button
                 className="icon-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
+                  onCloseMobile();
                   window.dispatchEvent(new CustomEvent('edit-annotation', { detail: { annotationId: id, initialWord: anno.word, isStandalone } }));
                 }}
                 title="Sửa chú giải"
@@ -823,12 +943,11 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
               </button>
               <button
                 className="icon-btn anno-delete-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
                   if (window.confirm('Xóa chú giải này?')) {
                     removeAnnotation(suttaId, id);
                     if (!isStandalone) {
-                      const mark = document.querySelector(`mark[data-annotation-id="${id}"]`);
+                      const mark = document.querySelector(`mark[data-annotation-id="${CSS.escape(id)}"]`);
                       if (mark) {
                         const editor = mark.closest('.full-editor');
                         const parent = mark.parentNode;

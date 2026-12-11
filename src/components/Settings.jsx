@@ -352,16 +352,17 @@ export default function Settings() {
 
           <div className="settings-row">
             <div className="settings-row-info">
-              <div className="settings-row-label">Kiểu hiển thị</div>
+              <label className="settings-row-label" htmlFor="settings-annotation-display">Kiểu hiển thị</label>
               <div className="settings-row-desc">Cách xem nội dung chú thích khi đọc</div>
             </div>
             <select
               className="select-input"
+              id="settings-annotation-display"
               value={settings.annotationDisplay || 'popup'}
               onChange={e => updateSetting('annotationDisplay', e.target.value)}
             >
               <option value="popup">Nổi lên trên chữ (Popup)</option>
-              <option value="sidebar">Tab bên phải (Sidebar)</option>
+              <option value="sidebar">Khung chú giải</option>
             </select>
           </div>
         </div>
