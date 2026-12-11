@@ -24,14 +24,16 @@ function mockRedis(fixture) {
     } else if (name === 'GET' || name === 'GETDEL') {
       result = contents.get(key);
       if (name === 'GETDEL') contents.delete(key);
+    } else if (name === 'MGET') {
+      result = [key, ...args].map(item => contents.get(item) ?? null);
     } else if (name === 'DEL') {
       result = Number(contents.delete(key));
     } else if (name === 'EVAL') {
       const [count, redisKey] = args;
-      const [revision, value] = args.slice(1 + count);
+      const [revision, value, , newCount] = args.slice(1 + count);
       const current = JSON.parse(contents.get(redisKey) || 'null');
       result = Number((current?.revision || 0) === revision);
-      if (result && args.slice(2, 1 + count).some(chunk => !contents.has(chunk))) result = -1;
+      if (result && args.slice(2, 2 + newCount).some(chunk => !contents.has(chunk))) result = -1;
       if (result === 1) contents.set(redisKey, value);
     } else {
       throw new Error('Unexpected Redis command: ' + name);
@@ -167,5 +169,44 @@ test('a library larger than Redis request limits syncs on a second device and ca
     assert.equal((await write(second, 1, [doc('small')])).status, 200);
     const shrunk = await (await request('/api/me/library', { headers: first })).json();
     assert.equal(shrunk.library.documents[0].id, 'small');
+  });
+});
+
+test('a library over 24 MiB publishes only after every batch is stored', async () => {
+  await withApi(async (request, signIn) => {
+    const first = await signIn(other);
+    const second = await signIn(other);
+    const path = '/api/me/library';
+    const upload = path + '?upload=712b6b2c-f40f-4418-b246-01d34609670e';
+    const payload = '0123456789'.repeat(1_000_000);
+    const docs = ['a', 'b', 'c'].map(id => ({ ...doc(id), summaryContent: payload }));
+    const headers = { ...first, 'Content-Type': 'application/json', 'If-Match': '"0"' };
+    assert.equal((await request(path, {
+      headers, method: 'PUT', body: JSON.stringify({ ...emptyLibrary, documents: docs }),
+    })).status, 413);
+    const stagePart = index => request(upload + '&part=' + index, {
+      headers, method: 'PUT', body: JSON.stringify({ documents: [docs[index]] }),
+    });
+    const publish = () => request(upload, {
+      headers, method: 'POST', body: JSON.stringify({ ...emptyLibrary, parts: docs.length }),
+    });
+    assert.equal((await stagePart(0)).status, 200);
+    assert.equal((await publish()).status, 409);
+    const before = await (await request(path + '?paged=1', { headers: second })).json();
+    assert.equal(before.revision, 0);
+    assert.equal((await stagePart(1)).status, 200);
+    assert.equal((await stagePart(2)).status, 200);
+    assert.equal((await publish()).status, 200);
+    const manifest = await (await request(path + '?paged=1', { headers: second })).json();
+    assert.equal(manifest.revision, 1);
+    assert.equal(manifest.parts, 3);
+    assert.equal((await request(path, { headers: second })).status, 426);
+    for (let part = 0; part < manifest.parts; part += 1) {
+      const received = await (await request(path + '?revision=1&part=' + part, { headers: second })).json();
+      assert.deepEqual(received.documents, [docs[part]]);
+    }
+    assert.equal((await request(path + '?paged=1', {
+      headers: { ...second, 'If-None-Match': '"1"' },
+    })).status, 304);
   });
 });

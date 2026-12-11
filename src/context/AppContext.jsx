@@ -166,6 +166,7 @@ export function AppProvider({ children, auth }) {
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [cloudStatus, setCloudStatus] = useState('loading');
+  const [cloudDetail, setCloudDetail] = useState('');
   const syncRef = useRef(null);
   const publicRef = useRef([]);
   const [browserPrefix, setBrowserPrefix] = useState('sutta-');
@@ -207,7 +208,11 @@ export function AppProvider({ children, auth }) {
         let finalSuttas;
         if (account) {
           sync = createLibrarySync({
-            account, prepare: prepareLibrary, checkSession, onStatus: setCloudStatus,
+            account, prepare: prepareLibrary, checkSession,
+            onStatus(status, detail) {
+              setCloudStatus(status);
+              setCloudDetail(detail);
+            },
             onLibrary(library) {
               const next = withPublicLibrary(library, publicRef.current);
               setSuttas(next);
@@ -272,7 +277,8 @@ export function AppProvider({ children, auth }) {
       } catch (err) {
         if (cancelled) return;
         if (account) {
-          setLoadError('Chưa tải được thư viện Google. Kiểm tra kết nối và thử lại.');
+          setLoadError(err.status ? `${err.message} (HTTP ${err.status})${err.requestId ? ' · Mã tra cứu ' + err.requestId : ''}`
+            : 'Chưa tải được thư viện Google. Kiểm tra kết nối và thử lại.');
           return;
         }
         console.error('Failed to load from IndexedDB', err);
@@ -673,7 +679,7 @@ export function AppProvider({ children, auth }) {
     showRightSidebar, setShowRightSidebar,
     settings, updateSetting,
     account, authEnabled: auth.session?.enabled, authNotice: auth.notice, signIn: auth.signIn, signOut,
-    cloudStatus, syncLibrary, resolveLibrary, importFromDevice, browserPrefix,
+    cloudStatus, cloudDetail, syncLibrary, resolveLibrary, importFromDevice, browserPrefix,
     addSutta, deleteSutta, updateSutta, savePosition,
     addAnnotation, removeAnnotation,
     restoreData,

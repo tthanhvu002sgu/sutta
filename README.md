@@ -170,7 +170,7 @@ If-Match: "1"
 
 ## 8. Đăng nhập Google và thư viện cá nhân
 
-Cloudflare Worker xác thực Google OpenID Connect và lưu phiên cùng thư viện cá nhân trong Upstash. Mỗi tài khoản thấy bài đã nhập, chỉnh sửa, chú giải, tóm tắt, ảnh nhúng, vị trí đọc và cài đặt đọc của mình khi mở cùng URL trên thiết bị khác. Thay đổi được đồng bộ tự động. Nếu hai thiết bị cùng sửa một bài hoặc một tùy chỉnh, có thể chọn phiên bản trong **Cài đặt → Dữ liệu & Đồng bộ**. Dung lượng tải lên cho một thư viện cá nhân là 24 MiB. Các tệp podcast lưu trong trình duyệt đã tải tệp.
+Cloudflare Worker xác thực Google OpenID Connect và lưu phiên cùng thư viện cá nhân trong Upstash. Mỗi tài khoản thấy bài đã nhập, chỉnh sửa, chú giải, tóm tắt, ảnh nhúng, vị trí đọc và cài đặt đọc của mình khi mở cùng URL trên thiết bị khác. Thay đổi được đồng bộ tự động. Nếu hai thiết bị cùng sửa một bài hoặc một tùy chỉnh, có thể chọn phiên bản trong **Cài đặt → Dữ liệu & Đồng bộ**. Thư viện lớn được truyền theo nhóm bài kinh, tối đa 24 MiB cho mỗi lần gửi. Phiên bản mới xuất hiện trên các thiết bị sau khi máy chủ nhận đủ các nhóm. Các tệp podcast lưu trong trình duyệt đã tải tệp.
 
 ### Bật trên Cloudflare
 

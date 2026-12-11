@@ -3,6 +3,25 @@ import { accountRequest } from './accountApi';
 import { emptyLibrary, importLibrary, mergeLibraryChanges, sameLibrary } from './personalLibrary';
 
 const PATH = '/api/me/library';
+const TARGET_BATCH_BYTES = 3 * 1024 ** 2;
+
+function separateDocuments(documents) {
+  const batches = [];
+  let size = 0;
+  let batch = [];
+  for (const doc of documents) {
+    const bytes = new Blob([JSON.stringify(doc)]).size + 1;
+    if (batch.length && size + bytes > TARGET_BATCH_BYTES) {
+      batches.push(batch);
+      batch = [];
+      size = 0;
+    }
+    batch.push(doc);
+    size += bytes;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
 
 function cacheKey(account) {
   let tab = sessionStorage.getItem('sutta-sync-tab');
@@ -22,9 +41,18 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
   let stopped = false;
   let working;
   let timeout;
+  let transfer;
 
   const pending = () => !sameLibrary(record.library, draft);
-  const report = status => { if (!stopped) onStatus(status); };
+  const report = (status, detail = '') => { if (!stopped) onStatus(status, detail); };
+  const reportError = error => {
+    if (error.status === 401) void checkSession();
+    if (error.status === 413) return report('limit');
+    if (!error.status && error.name === 'TimeoutError') return report('timeout');
+    if (!error.status) return report('offline');
+    const id = error.requestId ? ` · Mã tra cứu ${error.requestId}` : '';
+    return report('server-error', `${error.message} (HTTP ${error.status})${id}`);
+  };
   const cache = async (migrated = false) => {
     if (stopped || !record) return;
     try {
@@ -54,10 +82,57 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
     return true;
   }
 
-  function getRemote(backupKey) {
-    return accountRequest(PATH, {
-      account, ...(backupKey ? { method: 'POST', headers: { Authorization: 'Bearer ' + backupKey } } : {}),
-    }).then(result => ({ ...result, library: prepare(result.library) }));
+  async function getRemote(backupKey, previousRevision) {
+    const headers = {};
+    if (backupKey) headers.Authorization = 'Bearer ' + backupKey;
+    else if (previousRevision !== undefined) headers['If-None-Match'] = `"${previousRevision}"`;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await accountRequest(PATH + '?paged=1', { account, headers, method: backupKey ? 'POST' : 'GET' });
+      if (!result) return null;
+      if (!result.parts) return { ...result, library: prepare(result.library) };
+      const documents = [];
+      try {
+        for (let part = 0; part < result.parts; part += 1) {
+          const batch = await accountRequest(`${PATH}?revision=${result.revision}&part=${part}`, { account });
+          documents.push(...batch.documents);
+        }
+        return { ...result, library: prepare({ ...result.library, documents }) };
+      } catch (error) {
+        if (error.status !== 412 || attempt > 0) throw error;
+      }
+    }
+  }
+
+  async function saveRemote(library, revision) {
+    const headers = { 'If-Match': `"${revision}"` };
+    if (transfer?.library !== library) {
+      transfer = { library, batches: separateDocuments(library.documents), token: crypto.randomUUID(), uploaded: 0 };
+    }
+    const { batches, token } = transfer;
+    if (batches.length <= 1) {
+      const saved = await accountRequest(PATH, { account, method: 'PUT', body: library, headers });
+      transfer = null;
+      return saved;
+    }
+    const path = `${PATH}?upload=${token}`;
+    for (let index = transfer.uploaded; index < batches.length; index += 1) {
+      if (stopped) throw new DOMException('Phiên đồng bộ đã đóng.', 'AbortError');
+      await accountRequest(path + '&part=' + index, {
+        account, method: 'PUT', body: { documents: batches[index] },
+      });
+      transfer.uploaded = index + 1;
+      report('saving', `Đã gửi ${transfer.uploaded}/${batches.length} phần thư viện…`);
+    }
+    try {
+      const saved = await accountRequest(path, {
+        account, method: 'POST', headers, body: { ...library, documents: [], parts: batches.length },
+      });
+      transfer = null;
+      return saved;
+    } catch (error) {
+      if (error.status === 409) transfer = null;
+      throw error;
+    }
   }
 
   function schedule() {
@@ -81,16 +156,15 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
       try {
         if (pull && !pending()) {
           report('checking');
-          if (!processRemote(await getRemote())) return;
+          const remote = await getRemote(undefined, record.revision);
+          if (remote && !processRemote(remote)) return;
           await cache();
         }
         for (let attempt = 0; attempt < 3 && pending() && !stopped; attempt += 1) {
           const sending = draft;
           report('saving');
           try {
-            const saved = await accountRequest(PATH, {
-              account, method: 'PUT', body: sending, headers: { 'If-Match': `"${record.revision}"` },
-            });
+            const saved = await saveRemote(sending, record.revision);
             record = { revision: saved.revision, library: sending };
           } catch (error) {
             if (error.status !== 412) throw error;
@@ -101,8 +175,7 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
         report(pending() ? 'pending' : 'synced');
         if (pending()) schedule();
       } catch (error) {
-        if (error.status === 401) void checkSession();
-        report(error.status === 413 ? 'limit' : 'offline');
+        reportError(error);
       }
     })().finally(() => { working = null; });
     return working;
@@ -114,6 +187,7 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
         get(key).catch(() => null), get(legacyKey).catch(() => false),
       ]);
       let remote;
+      let remoteError;
       try {
         remote = await getRemote(migrated ? '' : backupKey);
       } catch (error) {
@@ -122,6 +196,7 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
           throw error;
         }
         if (!stored) throw error;
+        remoteError = error;
       }
       if (stopped) return null;
       record = stored?.record || remote || { revision: 0, library: prepare(emptyLibrary) };
@@ -140,7 +215,8 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
       const trustedImport = remote?.trustedLocal && !migrated && legacy && !remoteConflict &&
         await claim().catch(() => false);
       if (trustedImport) draft = prepare(importLibrary(draft, legacy, () => crypto.randomUUID()));
-      report(remoteConflict ? 'conflict' : !remote ? 'offline' : pending() ? 'pending' : 'synced');
+      if (remoteError) reportError(remoteError);
+      else report(remoteConflict ? 'conflict' : pending() ? 'pending' : 'synced');
       await cache(Boolean(trustedImport));
       return stopped ? null : draft;
     },

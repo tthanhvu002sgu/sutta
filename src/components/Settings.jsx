@@ -19,8 +19,10 @@ const CLOUD_STATUS = {
   saving: 'Đang lưu thay đổi…',
   synced: 'Đã đồng bộ với tài khoản Google.',
   offline: 'Chưa kết nối được. Ứng dụng sẽ thử lại khi có mạng.',
+  timeout: 'Máy chủ phản hồi quá chậm. Thay đổi vẫn được giữ trên máy này.',
+  'server-error': 'Máy chủ chưa đồng bộ được thư viện.',
   conflict: 'Hai thiết bị đã sửa cùng dữ liệu. Chọn bản cần giữ ở những mục bị trùng.',
-  limit: 'Thư viện vượt quá 24 MiB. Thay đổi hiện vẫn ở trình duyệt này.',
+  limit: 'Một phần thư viện vượt giới hạn tải lên 24 MiB. Thay đổi vẫn được giữ trên máy này.',
   'device-error': 'Trình duyệt chưa ghi được bản lưu trên máy.',
 };
 
@@ -49,7 +51,7 @@ async function requestUpstash(key, method, suttas) {
 
 export default function Settings() {
   const { suttas, settings, updateSetting, restoreData, syncToGist, syncFromGist, copyShareUrl } = useApp();
-  const { account, authEnabled, authNotice, signIn, signOut, cloudStatus, syncLibrary, resolveLibrary, importFromDevice } = useApp();
+  const { account, authEnabled, authNotice, signIn, signOut, cloudStatus, cloudDetail, syncLibrary, resolveLibrary, importFromDevice } = useApp();
   const [syncStatus, setSyncStatus] = useState([]);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -405,7 +407,7 @@ export default function Settings() {
               <div className="settings-row-label">Tài khoản Google</div>
               {account && <div className="settings-row-desc account-email">{account.email}</div>}
               <div className="settings-row-desc" role="status">
-                {authNotice || (account ? CLOUD_STATUS[cloudStatus] : authEnabled
+                {authNotice || (account ? (cloudDetail || CLOUD_STATUS[cloudStatus]) : authEnabled
                   ? 'Đăng nhập để xem và đồng bộ thư viện của bạn trên các thiết bị.'
                   : 'Đăng nhập Google chưa được bật trên website này.')}
               </div>

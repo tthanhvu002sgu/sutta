@@ -43,18 +43,39 @@ redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
 return 1
 `;
 
+export class RedisCommandError extends Error {
+  constructor(command, status, reason) {
+    super('Redis command failed');
+    this.command = command;
+    this.status = status;
+    this.reason = reason;
+  }
+}
+
 export function createRedisCommand(url, token) {
   return async (...args) => {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(args),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) throw new Error(`Redis HTTP ${response.status}`);
-    const { result, error } = await response.json();
-    if (error) throw new Error('Redis command failed');
-    return result;
+    const [command] = args;
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(args),
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch (error) {
+      throw new RedisCommandError(command, null, error.name === 'TimeoutError' ? 'timeout' : 'network');
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.error || !Object.hasOwn(data, 'result')) {
+      const detail = typeof data.error === 'string' ? data.error : '';
+      let reason = 'rejected';
+      if (response.status === 413 || /max (request|record) size/i.test(detail)) reason = 'request-size';
+      else if (response.status === 429 || /quota|rate limit|max (daily|monthly|data size)/i.test(detail)) reason = 'quota';
+      else if (/undeclared key|not declared|non local key|crossslot/i.test(detail)) reason = 'script-keys';
+      throw new RedisCommandError(command, response.status, reason);
+    }
+    return data.result;
   };
 }
 

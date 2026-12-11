@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { ApiError, hasBearerKey, json, readJson } from './suttaApi.js';
 import { BACKUP_KEY } from './backupApi.js';
-import { createRedisCommand } from './suttaStore.js';
+import { createRedisCommand, RedisCommandError } from './suttaStore.js';
 import { createAccountLibraryStore, MAX_LIBRARY_BYTES } from './accountLibraryStore.js';
 import { isSuttaBackup } from '../src/data/backupFormat.js';
 import { emptyLibrary, importLibrary, normalizeLibrary } from '../src/data/personalLibrary.js';
@@ -19,6 +19,8 @@ const sessionKey = token => 'sutta:session:v1:' + hash(token);
 const flowKey = token => 'sutta:oauth:v1:' + hash(token);
 const libraryKey = subject => 'sutta:user-library:v1:' + hash(subject);
 const validToken = token => /^[\w-]{43}$/.test(token || '');
+const MAX_BATCHES = 128;
+const batchKey = (key, upload, part) => `${key}:batch:${upload}:${part}`;
 
 function cookie(req, name) {
   return (req.headers.cookie || '').split(';').map(part => part.trim())
@@ -104,20 +106,19 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
 
   async function readLibrary(account, owner) {
     const key = libraryKey(account.id);
-    const current = await store.read(key) ||
-      { revision: 0, library: emptyLibrary, legacyImported: false };
-    if (!owner || current.legacyImported) return current;
-    const backup = JSON.parse(await command('GET', BACKUP_KEY));
-    if (!isSuttaBackup(backup)) return current;
-    const merged = importLibrary({ ...current.library, preferences: {} }, {
-      ...emptyLibrary, documents: backup,
-    }, randomToken);
-    const next = {
-      revision: current.revision + 1, legacyImported: true,
-      library: { ...merged, preferences: current.library.preferences },
-    };
-    if (await store.save(key, next, current.revision)) return next;
-    return store.read(key);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = await store.read(key, false) ||
+        { revision: 0, library: emptyLibrary, legacyImported: false };
+      if (!owner || current.legacyImported) return current;
+      const backup = JSON.parse(await command('GET', BACKUP_KEY));
+      if (!isSuttaBackup(backup)) return current;
+      const source = current.library && !current.batches ? current : await store.read(key);
+      if (source.revision !== current.revision) continue;
+      const merged = importLibrary(source.library, { ...emptyLibrary, documents: backup }, randomToken);
+      const next = { revision: source.revision + 1, legacyImported: true, library: merged };
+      if (await store.save(key, next, source)) return store.read(key, false);
+    }
+    throw new ApiError(503, 'Thư viện đang được cập nhật. Vui lòng thử lại.');
   }
 
   return async function handle(req, res) {
@@ -186,20 +187,71 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
         return json(res, 200, { enabled, account: null });
       }
       if (path === '/api/me/library' && ['GET', 'PUT', 'POST'].includes(req.method)) {
-        const provingLegacy = req.method === 'POST';
+        const key = libraryKey(account.id);
+        const upload = url.searchParams.get('upload');
+        const part = url.searchParams.get('part');
+        const paged = url.searchParams.get('paged') === '1';
+        if (upload !== null && !/^[a-f0-9-]{36}$/.test(upload)) throw new ApiError(400, 'Mã tải lên không hợp lệ.');
+        if (part !== null && !/^\d{1,3}$/.test(part)) throw new ApiError(400, 'Phần thư viện không hợp lệ.');
+        if (req.method === 'PUT' && upload && part !== null) {
+          if (Number(part) >= MAX_BATCHES) throw new ApiError(400, 'Phần thư viện không hợp lệ.');
+          const documents = (await readJson(req, MAX_LIBRARY_BYTES))?.documents;
+          if (!isSuttaBackup(documents) || !documents.length) throw new ApiError(400, 'Bài kinh tải lên không đúng định dạng.');
+          await store.stageBatch(batchKey(key, upload, Number(part)), documents);
+          return json(res, 200, { part: Number(part) });
+        }
+        if (req.method === 'GET' && part !== null) {
+          const record = await store.read(key, false);
+          if (!record || String(record.revision) !== url.searchParams.get('revision')) {
+            throw new ApiError(412, 'Thư viện đã thay đổi trong khi đang tải.');
+          }
+          const path = record.batches?.[Number(part)];
+          if (!path) throw new ApiError(404, 'Không tìm thấy phần thư viện.');
+          const batch = await store.read(path);
+          if (!batch) throw new Error('Library batch missing');
+          return json(res, 200, batch.library);
+        }
+        const publishing = req.method === 'POST' && upload;
+        const provingLegacy = req.method === 'POST' && !publishing;
         const owner = await isOwner(account, provingLegacy ? req.headers.authorization : undefined);
         const trustedLocal = Boolean(provingLegacy && owner && backupKey &&
           hasBearerKey(req.headers.authorization, backupKey));
-        const record = await readLibrary(account, owner);
-        if (req.method !== 'PUT') {
-          return json(res, 200, { revision: record.revision, library: record.library, trustedLocal });
+        let record = await readLibrary(account, owner);
+        if (req.method !== 'PUT' && !publishing) {
+          if (record.batches && !paged) throw new ApiError(426, 'Tải lại Sutta để đọc thư viện đã được chia phần.');
+          res.setHeader('ETag', `"${record.revision}"`);
+          if (req.method === 'GET' && req.headers['if-none-match'] === `"${record.revision}"`) {
+            res.statusCode = 304;
+            return res.end();
+          }
+          if (!record.library) record = await store.read(key);
+          return json(res, 200, {
+            revision: record.revision, library: record.library, trustedLocal,
+            ...(paged && record.batches ? { parts: record.batches.length } : {}),
+          });
         }
-        const library = normalizeLibrary(await readJson(req, MAX_LIBRARY_BYTES));
-        if (!library) throw new ApiError(400, 'Thư viện không đúng định dạng.');
         const ifMatch = req.headers['if-match'];
         if (!ifMatch) throw new ApiError(428, 'Thiếu phiên bản thư viện.');
-        const next = { ...record, revision: record.revision + 1, library };
-        if (ifMatch !== `"${record.revision}"` || !await store.save(libraryKey(account.id), next, record.revision)) {
+        if (ifMatch !== `"${record.revision}"`) throw new ApiError(412, 'Thư viện đã thay đổi trên thiết bị khác.');
+        const payload = await readJson(req, MAX_LIBRARY_BYTES);
+        const library = normalizeLibrary(payload);
+        if (!library) throw new ApiError(400, 'Thư viện không đúng định dạng.');
+        const next = { revision: record.revision + 1, legacyImported: record.legacyImported, library };
+        let saved;
+        if (publishing) {
+          if (library.documents.length || !Number.isInteger(payload.parts) || payload.parts < 1 || payload.parts > MAX_BATCHES) {
+            throw new ApiError(400, 'Danh sách phần thư viện không hợp lệ.');
+          }
+          const batches = Array.from({ length: payload.parts }, (_, index) => batchKey(key, upload, index));
+          const parts = await store.readBatches(batches);
+          if (parts.some(item => !item)) throw new ApiError(409, 'Chưa tải lên đủ các phần của thư viện.');
+          const ids = parts.flatMap(item => item.ids);
+          if (new Set(ids).size !== ids.length) throw new ApiError(400, 'Có bài kinh trùng trong thư viện.');
+          saved = await store.publish(key, next, batches, parts, record);
+        } else {
+          saved = await store.save(key, next, record);
+        }
+        if (!saved) {
           throw new ApiError(412, 'Thư viện đã thay đổi trên thiết bị khác.');
         }
         return json(res, 200, { revision: next.revision });
@@ -207,7 +259,17 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
       throw new ApiError(405, 'Phương thức không được hỗ trợ.');
     } catch (error) {
       if (error instanceof ApiError) return json(res, error.status, { error: error.message });
-      return json(res, 503, { error: 'Máy chủ đồng bộ tạm thời không khả dụng.' });
+      const requestId = randomToken().slice(0, 12);
+      res.setHeader('X-Sutta-Request-Id', requestId);
+      const redis = error instanceof RedisCommandError;
+      console.error('Sutta account request failed', {
+        requestId, method: req.method, route: path === '/api/me/library' ? 'library' : 'auth',
+        ...(redis ? { command: error.command, status: error.status, reason: error.reason } : { type: error.name }),
+      });
+      const message = redis && error.reason === 'quota'
+        ? 'Kho Upstash đã đạt giới hạn lưu trữ hoặc lượt truy cập.'
+        : 'Máy chủ đồng bộ tạm thời không khả dụng.';
+      return json(res, 503, { error: message });
     }
   };
 }
