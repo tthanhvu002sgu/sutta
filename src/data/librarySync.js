@@ -1,6 +1,6 @@
 import { get, setMany } from 'idb-keyval';
-import { accountRequest } from './accountApi';
-import { emptyLibrary, importLibrary, mergeLibraryChanges, sameLibrary } from './personalLibrary';
+import { accountRequest } from './accountApi.js';
+import { emptyLibrary, importLibrary, mergeLibraryChanges, sameLibrary } from './personalLibrary.js';
 
 const PATH = '/api/me/library';
 const TARGET_BATCH_BYTES = 3 * 1024 ** 2;
@@ -34,9 +34,13 @@ function cacheKey(account) {
 
 export function createLibrarySync({ account, prepare, onLibrary, onStatus, checkSession }) {
   const key = cacheKey(account);
+  const latestKey = 'sutta-latest-tab:' + account.id;
+  let needsRefresh = false;
   const legacyKey = 'sutta-local-migration:' + account.id;
   let record;
   let draft;
+  let cachedRecord;
+  let cachedDraft;
   let remoteConflict;
   let stopped = false;
   let working;
@@ -54,11 +58,14 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
     return report('server-error', `${error.message} (HTTP ${error.status})${id}`);
   };
   const cache = async (migrated = false) => {
-    if (stopped || !record) return;
+    if (stopped || !record || (!migrated && record === cachedRecord && draft === cachedDraft)) return;
+    const snapshot = { record, draft };
     try {
-      const entries = [[key, { record, draft }]];
+      const entries = [[key, snapshot], [latestKey, key]];
       if (migrated) entries.push([legacyKey, true]);
       await setMany(entries);
+      cachedRecord = snapshot.record;
+      cachedDraft = snapshot.draft;
     } catch {
       report('device-error');
     }
@@ -154,9 +161,10 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
     clearTimeout(timeout);
     working = (async () => {
       try {
-        if (pull && !pending()) {
+        if (pull && (needsRefresh || !pending())) {
           report('checking');
           const remote = await getRemote(undefined, record.revision);
+          needsRefresh = false;
           if (remote && !processRemote(remote)) return;
           await cache();
         }
@@ -182,14 +190,35 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
   }
 
   return {
-    async open({ legacy, backupKey, claim }) {
-      const [stored, migrated] = await Promise.all([
-        get(key).catch(() => null), get(legacyKey).catch(() => false),
+    async open({ legacy, backupKey, claim, canOpen = () => true }) {
+      const [local, migrated, latest] = await Promise.all([
+        get(key).catch(() => null), get(legacyKey).catch(() => false), get(latestKey).catch(() => null),
       ]);
+      if (stopped) return null;
+      // A new tab may reuse confirmed data, never another tab's unsent edits.
+      let stored = local;
+      if (!local && latest?.startsWith(`sutta-cloud:${account.id}:`) && latest !== key) {
+        const other = await get(latest).catch(() => null);
+        if (other?.record) stored = { record: other.record, draft: other.record.library };
+      }
+      if (stopped) return null;
+      cachedRecord = stored?.record;
+      cachedDraft = stored?.draft;
+      if (local?.record && !latest) {
+        // Index snapshots created before cross-tab reuse was introduced.
+        void setMany([[latestKey, key]]).catch(() => {});
+      }
+      const migrationKey = migrated ? '' : backupKey;
+      if (stored?.record && !migrationKey && canOpen(stored.draft || stored.record.library)) {
+        record = stored.record;
+        draft = stored.draft || record.library;
+        needsRefresh = true;
+        return draft;
+      }
       let remote;
       let remoteError;
       try {
-        remote = await getRemote(migrated ? '' : backupKey);
+        remote = await getRemote(migrationKey, stored?.record?.revision);
       } catch (error) {
         if (error.status === 401) {
           void checkSession();
@@ -219,6 +248,10 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
       else report(remoteConflict ? 'conflict' : pending() ? 'pending' : 'synced');
       await cache(Boolean(trustedImport));
       return stopped ? null : draft;
+    },
+    // Start after the provider has applied the initial draft and selected the URL target.
+    start() {
+      if (record && (needsRefresh || pending())) return sync(needsRefresh);
     },
     change,
     importFromDevice(library) {

@@ -42,7 +42,7 @@ function withPublicLibrary(library, publicLibrary) {
 }
 
 // Helper: Parse URL parameters and hash
-function parseUrlState(availableSuttas) {
+function parseUrlState() {
   const hash = window.location.hash || '';
   if (!hash || hash === '#/' || hash === '#') return null;
 
@@ -63,10 +63,7 @@ function parseUrlState(availableSuttas) {
     const suttaId = path.replace(/^sutta\//, '').trim();
     if (suttaId) {
       result.view = 'reader';
-      const exists = availableSuttas?.some(s => s.id === suttaId);
-      if (exists) {
-        result.suttaId = suttaId;
-      }
+      result.suttaId = suttaId;
     }
   }
 
@@ -171,15 +168,18 @@ export function AppProvider({ children, auth }) {
   const syncRef = useRef(null);
   const publicRef = useRef([]);
   const [browserPrefix, setBrowserPrefix] = useState('sutta-');
-  const [documents, setSuttas] = useState([]);
-  const [hiddenApiIds, setHiddenApiIds] = useState([]);
+  const [{ documents, hiddenApiIds }, setLibraryState] = useState({ documents: [], hiddenApiIds: [] });
+  const setSuttas = useCallback(updateDocuments => {
+    setLibraryState(current => ({ ...current, documents: updateDocuments(current.documents) }));
+  }, []);
   const [positions, setPositions] = useState({});
   const suttas = useMemo(() => documents.map(sutta =>
     Object.hasOwn(positions, sutta.id)
       ? { ...sutta, scrollPosition: positions[sutta.id] }
       : sutta
   ), [documents, positions]);
-  const [activeSuttaId, setActiveSuttaId] = useState(null);
+  const [selectedSuttaId, setActiveSuttaId] = useState(null);
+  const activeSuttaId = selectedSuttaId ?? documents[0]?.id ?? null;
   const [view, setView] = useState('reader'); // 'reader' | 'settings'
   const [annotationMode, setAnnotationMode] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
@@ -202,6 +202,7 @@ export function AppProvider({ children, auth }) {
     async function loadData() {
       try {
         const catalog = loadPublicLibrary();
+        const parsed = parseUrlState();
         const browser = readBrowserLibrary(account?.id);
         let loadedSettings;
         let loadedPositions;
@@ -216,8 +217,7 @@ export function AppProvider({ children, auth }) {
             },
             onLibrary(library) {
               const next = withPublicLibrary(library, publicRef.current);
-              setSuttas(next);
-              setHiddenApiIds(library.hiddenIds);
+              setLibraryState({ documents: next, hiddenApiIds: library.hiddenIds });
               setPositions(library.positions);
               setSettings(current => ({ ...current, ...library.preferences }));
               setActiveSuttaId(current => next.some(doc => doc.id === current) ? current : next[0]?.id || null);
@@ -228,13 +228,13 @@ export function AppProvider({ children, auth }) {
             browser.catch(() => null), readAccountSettings(account.id).catch(() => ({})),
           ]);
           const library = await sync.open({
+            canOpen: cached => !parsed?.suttaId ||
+              withPublicLibrary(cached, []).some(doc => doc.id === parsed.suttaId),
             legacy: legacy && importableBrowserLibrary(legacy), backupKey: legacy?.settings?.backupKey?.trim(),
             claim: () => claimBrowserLibrary(account.id),
           });
-          const publicLibrary = await catalog;
           if (cancelled || !library) return;
-          publicRef.current = publicLibrary;
-          finalSuttas = withPublicLibrary(library, publicLibrary);
+          finalSuttas = withPublicLibrary(library, []);
           hidden = library.hiddenIds;
           loadedPositions = library.positions;
           loadedSettings = { ...deviceSettings, ...library.preferences };
@@ -242,23 +242,37 @@ export function AppProvider({ children, auth }) {
           const local = await browser;
           if (cancelled) return;
           setBrowserPrefix(local.prefix);
-          finalSuttas = mergePublicLibrary(local.documents || initialSuttas, await catalog, local.hiddenIds);
+          finalSuttas = local.documents || initialSuttas;
           hidden = local.hiddenIds;
           loadedPositions = local.positions;
           loadedSettings = local.settings;
         }
-        if (cancelled) return;
+        if (parsed?.suttaId && !finalSuttas.some(doc => doc.id === parsed.suttaId) &&
+            !hidden.includes(parsed.suttaId)) {
+          const records = await catalog;
+          if (cancelled) return;
+          publicRef.current = records;
+          finalSuttas = mergePublicLibrary(finalSuttas, records, hidden);
+        } else {
+          void catalog.then(records => {
+            if (cancelled || !records.length) return;
+            publicRef.current = records;
+            setLibraryState(current => ({
+              ...current,
+              documents: mergePublicLibrary(current.documents, records, current.hiddenApiIds),
+            }));
+          });
+        }
+
         setPositions(loadedPositions);
-        setHiddenApiIds(hidden);
-        setSuttas(finalSuttas);
+        setLibraryState({ documents: finalSuttas, hiddenApiIds: hidden });
 
         let finalSettings = { ...DEFAULT_SETTINGS, ...loadedSettings };
 
         // Parse initial URL for sutta ID, view mode, tab, and settings
-        const parsed = parseUrlState(finalSuttas);
         if (parsed) {
           if (parsed.view) setView(parsed.view);
-          if (parsed.suttaId) {
+          if (finalSuttas.some(doc => doc.id === parsed.suttaId)) {
             setActiveSuttaId(parsed.suttaId);
           } else {
             setActiveSuttaId(finalSuttas[0]?.id || null);
@@ -283,7 +297,7 @@ export function AppProvider({ children, auth }) {
           return;
         }
         console.error('Failed to load from IndexedDB', err);
-        setSuttas(initialSuttas);
+        setLibraryState({ documents: initialSuttas, hiddenApiIds: [] });
         setActiveSuttaId(initialSuttas[0]?.id || null);
         setIsLoaded(true);
       }
@@ -310,11 +324,13 @@ export function AppProvider({ children, auth }) {
     if (!isLoaded) return;
 
     const handleHashChange = () => {
-      const parsed = parseUrlState(suttas);
+      const parsed = parseUrlState();
       if (!parsed) return;
 
       if (parsed.view && parsed.view !== view) setView(parsed.view);
-      if (parsed.suttaId && parsed.suttaId !== activeSuttaId) setActiveSuttaId(parsed.suttaId);
+      if (parsed.suttaId !== activeSuttaId && suttas.some(doc => doc.id === parsed.suttaId)) {
+        setActiveSuttaId(parsed.suttaId);
+      }
       if (parsed.showSummary !== null && parsed.showSummary !== showSummary) setShowSummary(parsed.showSummary);
       if (!account && Object.keys(parsed.settingsOverride).length > 0) {
         setSettings(prev => ({ ...prev, ...parsed.settingsOverride }));
@@ -387,7 +403,7 @@ export function AppProvider({ children, auth }) {
       if (document.hidden) void sync?.sync(false);
       else refresh();
     };
-    refresh();
+    void sync?.start();
     const timer = setInterval(refresh, 30000);
     document.addEventListener('visibilitychange', flush);
     window.addEventListener('focus', refresh);
@@ -483,16 +499,18 @@ export function AppProvider({ children, auth }) {
   const addSutta = useCallback((sutta) => {
     setSuttas(prev => [sutta, ...prev]);
     setActiveSuttaId(sutta.id);
-  }, []);
+  }, [setSuttas]);
 
   const deleteSutta = useCallback((id) => {
-    setHiddenApiIds(prev => prev.includes(id) ? prev : [...prev, id]);
+    setLibraryState(current => ({
+      documents: current.documents.filter(s => s.id !== id),
+      hiddenApiIds: current.hiddenApiIds.includes(id) ? current.hiddenApiIds : [...current.hiddenApiIds, id],
+    }));
     setPositions(prev => {
       const next = { ...prev };
       delete next[id];
       return next;
     });
-    setSuttas(prev => prev.filter(s => s.id !== id));
     setActiveSuttaId(currentActive => {
       if (currentActive !== id) return currentActive;
       const remaining = suttasRef.current.filter(s => s.id !== id);
@@ -512,7 +530,7 @@ export function AppProvider({ children, auth }) {
         ? { ...asLocalSutta(sutta), ...changes }
         : sutta;
     }));
-  }, []);
+  }, [setSuttas]);
 
   const addAnnotation = useCallback((suttaId, tokenKey, word, note, extraProps = {}) => {
     setSuttas(prev => prev.map(s => {
@@ -522,7 +540,7 @@ export function AppProvider({ children, auth }) {
         annotations: { ...s.annotations, [tokenKey]: { word, note, ...extraProps } }
       };
     }));
-  }, []);
+  }, [setSuttas]);
 
   const removeAnnotation = useCallback((suttaId, tokenKey) => {
     setSuttas(prev => prev.map(s => {
@@ -531,7 +549,7 @@ export function AppProvider({ children, auth }) {
       delete annotations[tokenKey];
       return { ...asLocalSutta(s), annotations };
     }));
-  }, []);
+  }, [setSuttas]);
 
   const updateSetting = useCallback((key, value) => {
     setSettings(prev => ({ ...prev, [key]: value }));
@@ -552,9 +570,8 @@ export function AppProvider({ children, auth }) {
       ]);
     }
     lastDocumentsRef.current = importedSuttas;
-    setHiddenApiIds(hidden);
     setPositions(restoredPositions);
-    setSuttas(importedSuttas);
+    setLibraryState({ documents: importedSuttas, hiddenApiIds: hidden });
     setActiveSuttaId(importedSuttas[0]?.id || null);
   }, [flushSuttas, hiddenApiIds, account, browserPrefix]);
 

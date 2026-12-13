@@ -172,6 +172,8 @@ If-Match: "1"
 
 Cloudflare Worker xác thực Google OpenID Connect và lưu phiên cùng thư viện cá nhân trong Upstash. Mỗi tài khoản thấy bài đã nhập, chỉnh sửa, chú giải, tóm tắt, ảnh nhúng, vị trí đọc và cài đặt đọc của mình khi mở cùng URL trên thiết bị khác. Thay đổi được đồng bộ tự động. Nếu hai thiết bị cùng sửa một bài hoặc một tùy chỉnh, có thể chọn phiên bản trong **Cài đặt → Dữ liệu & Đồng bộ**. Thư viện lớn được truyền theo nhóm bài kinh, tối đa 24 MiB cho mỗi lần gửi. Phiên bản mới xuất hiện trên các thiết bị sau khi máy chủ nhận đủ các nhóm. Các tệp podcast lưu trong trình duyệt đã tải tệp.
 
+Sau khi xác nhận tài khoản, ứng dụng mở thư viện từ IndexedDB và kiểm tra phiên bản ở nền bằng ETag. Khi máy chủ trả HTTP 304, ứng dụng giữ nguyên bản trên máy. Tab mới có thể dùng lại bản đã đồng bộ của cùng tài khoản. Bản nháp chưa gửi vẫn thuộc tab đang chỉnh sửa. Khi chưa có bản lưu, cần xác minh khóa sao lưu cũ hoặc mở liên kết tới bài chưa có trên máy, ứng dụng chờ máy chủ phản hồi. Khi mở bài đã có sẵn trong thư viện, danh mục công khai cập nhật ở nền.
+
 ### Bật trên Cloudflare
 
 1. Tạo OAuth Client loại **Web application** trong Google Auth Platform. Đăng ký URL chuyển hướng gồm tên miền chính xác của Worker và đường dẫn `/api/auth/google/callback`. Chỉ yêu cầu phạm vi `openid email`. Chọn **External** nếu cần đăng nhập bằng các tài khoản Google bên ngoài tổ chức.
