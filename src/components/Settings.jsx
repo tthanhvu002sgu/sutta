@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { defaultFontSize } from '../utils/readerDefaults';
 import {
   IconLink,
   IconScroll,
@@ -563,7 +564,7 @@ export default function Settings() {
               if (window.confirm('Đặt lại tất cả cài đặt về mặc định?')) {
                 updateSetting('annotationColor', '#b53324');
                 updateSetting('fontFamily', 'Lora');
-                updateSetting('fontSize', 17);
+                updateSetting('fontSize', defaultFontSize());
                 updateSetting('theme', 'light');
                 updateSetting('lineHeight', 1.6);
                 updateSetting('letterSpacing', 0.01);

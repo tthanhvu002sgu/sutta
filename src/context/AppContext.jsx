@@ -6,13 +6,14 @@ import { isSuttaBackup } from '../data/backupFormat';
 import { claimBrowserLibrary, importableBrowserLibrary, readAccountSettings, readBrowserLibrary } from '../data/browserLibrary';
 import { readingPreferences } from '../data/personalLibrary';
 import { createLibrarySync } from '../data/librarySync';
+import { defaultFontSize } from '../utils/readerDefaults';
 
 const AppContext = createContext(null);
 
 const DEFAULT_SETTINGS = {
   annotationColor: '#b53324',
   fontFamily: 'Lora',
-  fontSize: 17,
+  fontSize: defaultFontSize(),
   annotationDisplay: 'popup',
   githubToken: '',
   gistId: '',
@@ -455,7 +456,7 @@ export function AppProvider({ children, auth }) {
       if (includeSettings) {
         params.set('theme', settings.theme || 'light');
         params.set('font', settings.fontFamily || 'Lora');
-        params.set('size', settings.fontSize || 17);
+        params.set('size', settings.fontSize || defaultFontSize());
         params.set('mode', settings.readingMode || 'scroll');
         if (settings.lineHeight) params.set('lh', settings.lineHeight);
         if (settings.paddingX !== undefined) params.set('px', settings.paddingX);

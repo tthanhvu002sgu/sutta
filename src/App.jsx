@@ -33,7 +33,7 @@ import {
   IconFileText,
 } from './components/Icons';
 
-const compactReaderQuery = '(max-width: 768px), (max-height: 500px) and (pointer: coarse)';
+import { compactReaderQuery } from './utils/readerDefaults';
 
 function AppShell() {
   const { setActiveSuttaId, setView, activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
