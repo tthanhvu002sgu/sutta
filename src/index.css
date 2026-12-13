@@ -1696,6 +1696,16 @@ input[type="color"] {
 }
 
 /* KaTeX Math support */
+.sutta-math.display {
+  display: block;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-indent: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: .5em 0;
+}
+
 .markdown-body .katex-display {
   overflow-x: auto;
   overflow-y: hidden;

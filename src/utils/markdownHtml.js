@@ -28,7 +28,7 @@ export function formatInlineMarkdownInHtml(html) {
   if (!html) return '';
 
   // Fast exit when there are no inline markdown trigger characters
-  if (!/[*_~`[\]\\]/.test(html)) {
+  if (!/[$*_~`[\]\\]/.test(html)) {
     return html;
   }
 
@@ -42,21 +42,29 @@ export function formatInlineMarkdownInHtml(html) {
   // 1. Protect existing <code>...</code> and <a ...>...</a> blocks so we never double-parse them
   let work = html.replace(/<(code|pre|a)\b[^>]*>[\s\S]*?<\/\1>/gi, (m) => stash(m));
 
-  // 2. Protect remaining HTML tags (opening/closing/self-closing, e.g. <mark ...>, </mark>)
-  work = work.replace(/<[^>]+>/g, (m) => stash(m));
+  // Keep TeX intact across edits. The reader draws the preview in a shadow root.
+  work = work.replace(/<span class="sutta-math(?: display)?">[^<]*<\/span>/g, stash);
+  work = work.replace(/^\s*\$\$((?:(?:<br\s*\/?>)|[^<$])+)\$\$\s*$/i, (full, body) => {
+    if (body.includes('\uE000') || !body.trim()) return full;
+    return stash('<span class="sutta-math display">$$' + body.replace(/<br\s*\/?>/gi, ' ').trim() + '$$</span>');
+  });
+  work = work.replace(/<[^>]+>/g, stash);
+  work = work.replace(/`([^`\n]+)`/g, (_, code) => stash('<code>' + code + '</code>'));
+  work = work.replace(/(?<![\\$])(\${1,2})(?![\s$])([^$<\n]+?)(?<![\s\\])\1(?![$\d])/g,
+    (full, delimiter, body) => {
+      if (body.includes('\uE000')) return full;
+      const cls = delimiter === '$$' ? 'sutta-math display' : 'sutta-math';
+      return stash('<span class="' + cls + '">' + full + '</span>');
+    });
 
   // 3. Protect escaped markdown punctuation (\*, \_, \`, \~, \[, \], \\)
   work = work.replace(/\\([*_~`[\]\\>#-])/g, (_, ch) => stash(ch));
 
-  // 4. Inline code: `code`
-  work = work.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
-
   // 5. Links: [label](url)
   work = work.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, label, url) => {
-    if (!isSafeUrl(url)) return full;
-    return stash(
-      `<a href="${url.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">${label}</a>`
-    );
+    if (!isSafeUrl(url) || url.includes('\uE000')) return full;
+    const open = `<a href="${url.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">`;
+    return stash(open) + label + stash('</a>');
   });
 
   // 6. Bold + Italic: ***text***
@@ -100,19 +108,18 @@ function isTableSeparator(text) {
   return /^\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(t);
 }
 
-function splitTableCells(rowHtml) {
+function splitTableCells(rowHtml, separator) {
   let trimmed = rowHtml.trim();
-  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
-  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
-  return trimmed.split('|').map((cell) => formatInlineMarkdownInHtml(cell.trim()));
+  if (separator === '|') trimmed = trimmed.replace(/^\||\|$/g, '');
+  return trimmed.split(separator).map((cell) => formatInlineMarkdownInHtml(cell.trim()));
 }
 
-function buildTableHtml(headerHtml, bodyRowsHtml) {
-  const headers = splitTableCells(headerHtml);
+function buildTableHtml(headerHtml, bodyRowsHtml, separator = '|') {
+  const headers = splitTableCells(headerHtml, separator);
   const thead = `<thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead>`;
   const tbody = bodyRowsHtml.length
     ? `<tbody>${bodyRowsHtml
-        .map((r) => `<tr>${splitTableCells(r).map((c) => `<td>${c}</td>`).join('')}</tr>`)
+        .map((r) => `<tr>${splitTableCells(r, separator).map((c) => `<td>${c}</td>`).join('')}</tr>`)
         .join('')}</tbody>`
     : '';
   return `<div class="sutta-table-wrap"><table class="sutta-table">${thead}${tbody}</table></div>`;
@@ -120,6 +127,34 @@ function buildTableHtml(headerHtml, bodyRowsHtml) {
 
 function stripLeadingMarkerHtml(innerHtml, pattern) {
   return innerHtml.replace(pattern, '');
+}
+
+// Tables copied from a rendered page use tabs instead of Markdown pipes.
+function pastedBlock(first, start, read) {
+  if (first.includes('\t')) {
+    const width = first.split('\t').length;
+    const rows = [];
+    let row;
+    while ((row = read(start + rows.length + 1)) && row.split('\t').length === width) {
+      rows.push(row);
+    }
+    if (rows.length >= 2) return { html: buildTableHtml(first, rows, '\t'), end: start + rows.length };
+  }
+  if (!first.startsWith('$$') || first.slice(2).includes('$') || first.includes('<')) return null;
+  const lines = [first.slice(2).trim()];
+  for (let j = start + 1; ; j++) {
+    const line = read(j);
+    if (line == null || line.includes('<') || line.startsWith('```')) return null;
+    if (line.endsWith('$$') && !line.slice(0, -2).includes('$')) {
+      lines.push(line.slice(0, -2));
+      const body = lines.join(' ').trim();
+      if (!body) return null;
+      const source = '$$' + body + '$$';
+      return { html: '<p class="sutta-paragraph">' + formatInlineMarkdownInHtml(source) + '</p>', end: j };
+    }
+    if (line.includes('$')) return null;
+    lines.push(line);
+  }
 }
 
 /**
@@ -197,6 +232,15 @@ export function textToHtml(text, { enableMarkdown = true } = {}) {
       out.push(`<${tag}>${formatInlineMarkdownInHtml(escapeHtml(headingMatch[2].trim()))}</${tag}>`);
       i++;
       continue;
+    }
+
+    if (trimmed.startsWith('$$') || trimmed.includes('\t')) {
+      const block = pastedBlock(escapeHtml(trimmed), i, j => rawLines[j] == null ? null : escapeHtml(rawLines[j].trim()));
+      if (block) {
+        out.push(block.html);
+        i = block.end + 1;
+        continue;
+      }
     }
 
     // GFM Table
@@ -278,6 +322,21 @@ export function renderMarkdownInHtml(html) {
   }
 
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  // Previously saved rich-text pastes can nest paragraphs inside a wrapper
+  // or split one formula over styled spans. Preserve any annotation markup.
+  if (html.includes('$$')) {
+    for (const el of doc.body.querySelectorAll('p, div, td, li')) {
+      if (el.closest('pre, code, .sutta-mermaid') || el.querySelector('p, div, table, ul, ol, mark, code, a, img, .sutta-math')) continue;
+      const source = el.textContent.trim();
+      if (/^\$\$[^$]+\$\$$/.test(source) && el.children.length && !el.querySelector(':not(span, b, i, strong, em, br, font)')) {
+        el.querySelectorAll('br').forEach(br => br.replaceWith(' '));
+        el.textContent = el.textContent.trim();
+      }
+      if (el.parentElement !== doc.body && /^\$\$[^$]+\$\$$/.test(source) && !el.children.length) {
+        el.innerHTML = formatInlineMarkdownInHtml(el.innerHTML);
+      }
+    }
+  }
   const nodes = Array.from(doc.body.childNodes);
   const out = [];
 
@@ -391,6 +450,15 @@ export function renderMarkdownInHtml(html) {
       out.push(`<${hTag}>${formatInlineMarkdownInHtml(stripped)}</${hTag}>`);
       i++;
       continue;
+    }
+
+    if (inner.startsWith('$$') || text.includes('\t')) {
+      const block = pastedBlock(inner, i, j => nodes[j] && isSimpleBlock(nodes[j]) ? nodes[j].innerHTML.trim() : null);
+      if (block) {
+        out.push(block.html);
+        i = block.end + 1;
+        continue;
+      }
     }
 
     // GFM Table across consecutive simple blocks

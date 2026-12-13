@@ -5,6 +5,7 @@ import { readBrowserAudio } from '../data/browserLibrary';
 import { useApp } from '../context/AppContext';
 import { renderMarkdownInHtml } from '../utils/markdownHtml';
 import { useMermaidReader } from '../utils/mermaidReader';
+import { useMathReader } from '../utils/mathReader';
 import { migrateSuttaToHtml, readerHtml } from '../utils/readerHtml';
 import { createTextIndex, locatePassage } from '../utils/passages';
 import { insertSummaryImages, isSummaryImageSource, readSummaryImage } from '../utils/summaryImages';
@@ -349,6 +350,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
     }
   }, [sutta, markdownEnabled]);
   useMermaidReader(ref, markdownEnabled);
+  useMathReader(ref, markdownEnabled);
 
   const handleBlur = () => {
     if (!ref.current) return;

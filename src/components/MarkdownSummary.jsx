@@ -5,7 +5,27 @@ import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { useMermaidReader } from '../utils/mermaidReader';
+import { useMathReader } from '../utils/mathReader';
+import { mathChain } from '../utils/mathChain';
 import { getSummaryImageSource, isSummaryImageSource } from '../utils/summaryImages';
+
+// remark-math treats $...$ on a single line as inline math.
+function remarkChains() {
+  return (tree, file) => {
+    function visit(node) {
+      if ((node.type === 'math' || node.type === 'inlineMath') && mathChain(node.value)
+        && (node.type === 'math' || String(file).startsWith('$', node.position.start.offset))) {
+        node.data = {
+          hName: 'span',
+          hProperties: { className: ['sutta-math', 'display'] },
+          hChildren: [{ type: 'text', value: '$' + node.value + '$' }],
+        };
+      }
+      node.children?.forEach(visit);
+    }
+    visit(tree);
+  };
+}
 
 const summaryBlocks = {
   pre({ node, children }) {
@@ -57,6 +77,7 @@ function summaryUrlTransform(url, attribute, node) {
 export default memo(function MarkdownSummary({ content, images, onAttach, onLayout }) {
   const ref = useRef(null);
   useMermaidReader(ref);
+  useMathReader(ref, true);
   useEffect(() => onLayout(), [onLayout, content, images]);
 
   const components = useMemo(() => ({
@@ -64,5 +85,5 @@ export default memo(function MarkdownSummary({ content, images, onAttach, onLayo
     img: ({ src = '', alt, title }) => <SummaryPreviewImage url={src} alt={alt} title={title} images={images} onAttach={onAttach} />,
   }), [images, onAttach]);
 
-  return <div ref={ref}><ReactMarkdown components={components} urlTransform={summaryUrlTransform} remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
+  return <div ref={ref}><ReactMarkdown components={components} urlTransform={summaryUrlTransform} remarkPlugins={[remarkMath, remarkGfm, remarkChains]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
 });
