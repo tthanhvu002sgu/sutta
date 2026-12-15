@@ -11,6 +11,7 @@ import ResponsivePanel from './components/ResponsivePanel';
 import { escapeHtml } from './utils/markdownHtml';
 import {
   IconSettings,
+  IconMenu,
   IconFocus,
   IconBookOpen,
   IconNotes,
@@ -162,6 +163,15 @@ function AppShell() {
     ? Object.keys(activeSutta.annotations || {}).length
     : 0;
   const hasReader = view === 'reader' && Boolean(activeSutta);
+  const contentsRef = useRef(null);
+  const contentsButton = hasReader && (
+    <button className={isCompact || isDeepMode ? 'icon-btn contents-trigger' : 'topbar-action-btn'}
+      aria-haspopup="dialog" aria-label="Mục lục" title="Mục lục"
+      onClick={() => contentsRef.current?.open()}>
+      <IconMenu size={isCompact || isDeepMode ? 20 : 16} />
+      {!isCompact && !isDeepMode && <span className="topbar-action-label">Mục lục</span>}
+    </button>
+  );
 
   function openLibrary(mode) {
     closeMobilePanel();
@@ -433,6 +443,7 @@ function AppShell() {
     <div className={`app${isDeepMode ? ' deep-mode' : ''}`}>
       {isDeepMode && (
         <div className="deep-mode-floating-bar">
+          {contentsButton}
           {isCompact && autoScroll && (
             <button className="icon-btn mobile-pause-btn" onClick={() => setAutoScroll(false)} aria-label="Dừng tự cuộn">
               <IconPause size={16} />
@@ -495,6 +506,7 @@ function AppShell() {
             </button>
           )}
 
+          {!isDeepMode && contentsButton}
           {isCompact && hasReader && (
             <button className="icon-btn mobile-tools-btn" onClick={() => setMobilePanel('tools')}
               aria-label="Tùy chọn đọc" aria-haspopup="dialog" aria-controls="reader-tools">
@@ -813,7 +825,7 @@ function AppShell() {
         {view === 'settings' ? (
           <Settings />
         ) : activeSutta ? (
-          <SuttaReader sutta={activeSutta} passageTarget={passageTarget} finishJump={finishJump}
+          <SuttaReader sutta={activeSutta} contentsRef={contentsRef} passageTarget={passageTarget} finishJump={finishJump}
             isMobile={isCompact} onOpenAnnotation={openAnnotations} />
         ) : (
           <div className="empty-state">

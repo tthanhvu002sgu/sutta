@@ -10,6 +10,7 @@ import { createTextIndex, locatePassage } from '../utils/passages';
 import { insertSummaryImages, isSummaryImageSource, readSummaryImage } from '../utils/summaryImages';
 import { SavePassage } from './PassageLibrary';
 import PodcastPlayer from './PodcastPlayer';
+import ReaderContents from './ReaderContents';
 import {
   IconHeadphones,
   IconUpload,
@@ -740,12 +741,13 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 }
 
 
-export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
+export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
   const { showToast, annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
   const { account, browserPrefix } = useApp();
   const audioCacheKey = account ? `sutta-account-audio:${account.id}:${sutta.id}` : `${browserPrefix}audio-${sutta.id}`;
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
+  const [contentsOpen, setContentsOpen] = useState(false);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
   const [findReplace, setFindReplace] = useState({ visible: false, findText: '', focusReplace: false });
   const scrollAreaRef = useRef();
@@ -986,7 +988,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile
     const validPage = Math.min(totalPages, Math.max(1, targetPage));
     const targetScrollLeft = (validPage - 1) * columnSpan;
 
-    el.scrollTo({ left: targetScrollLeft, behavior: instant ? 'auto' : 'smooth' });
+    el.scrollTo({ left: targetScrollLeft, behavior: instant ? 'instant' : 'smooth' });
     setCurrentPage(validPage);
 
     if (scrollSaveTimeoutRef.current) clearTimeout(scrollSaveTimeoutRef.current);
@@ -1116,7 +1118,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile
 
   // Auto-scroll effect
   useEffect(() => {
-    if (!autoScroll) return;
+    if (!autoScroll || contentsOpen) return;
 
     if (isPagedMode) {
       const intervalMs = Math.max(1500, (15 / autoScrollSpeed) * 1000);
@@ -1161,7 +1163,7 @@ export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile
 
       return () => cancelAnimationFrame(animationFrameId);
     }
-  }, [autoScroll, autoScrollSpeed, isPagedMode, totalPages, setAutoScroll, getActiveColumnContainer, goToPage]);
+  }, [autoScroll, contentsOpen, autoScrollSpeed, isPagedMode, totalPages, setAutoScroll, getActiveColumnContainer, goToPage]);
 
   const restoreTimer = useRef(null);
   // Restore scroll position when loading/switching sutta
@@ -1496,6 +1498,12 @@ export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile
 
   return (
     <div className="reader-container" style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', position: 'relative', background: 'var(--bg)', color: 'var(--text)' }}>
+      <ReaderContents ref={contentsRef} onOpenChange={setContentsOpen} areaRef={isPagedMode ? pagedWrapperRef : scrollAreaRef}
+        paged={isPagedMode} summary={showSummary} editing={showSummary && isEditingSummary}
+        onJump={(page) => {
+          clearTimeout(restoreTimer.current);
+          if (isPagedMode) goToPage(page, true);
+        }} />
       {/* Sleek Reading Progress Bar */}
       <ReadingProgressBar
         targetRef={scrollAreaRef}
