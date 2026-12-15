@@ -125,8 +125,17 @@ function buildTableHtml(headerHtml, bodyRowsHtml, separator = '|') {
   return `<div class="sutta-table-wrap"><table class="sutta-table">${thead}${tbody}</table></div>`;
 }
 
-function stripLeadingMarkerHtml(innerHtml, pattern) {
-  return innerHtml.replace(pattern, '');
+// contentEditable may split a marker across inline elements or use a nonbreaking space.
+function stripLeadingMarkerHtml(block, pattern) {
+  let remaining = block.textContent.match(pattern)?.[0].length || 0;
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  while (remaining > 0 && walker.nextNode()) {
+    const text = walker.currentNode;
+    const count = Math.min(remaining, text.length);
+    text.deleteData(0, count);
+    remaining -= count;
+  }
+  return block.innerHTML.trim();
 }
 
 // Tables copied from a rendered page use tabs instead of Markdown pipes.
@@ -337,7 +346,23 @@ export function renderMarkdownInHtml(html) {
       }
     }
   }
-  const nodes = Array.from(doc.body.childNodes);
+  // The first line typed into an empty editor may have no paragraph wrapper.
+  // Keep adjacent inline elements (especially annotations) on that same line.
+  const nodes = [];
+  let paragraph;
+  for (const node of Array.from(doc.body.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE || node.matches?.('strong, b, em, i, span, mark, a, code, del, u')) {
+      if (!paragraph) {
+        if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) continue;
+        paragraph = doc.createElement('p');
+        nodes.push(paragraph);
+      }
+      paragraph.append(node);
+    } else {
+      if (!paragraph || node.nodeName !== 'BR') nodes.push(node);
+      paragraph = null;
+    }
+  }
   const out = [];
 
   const isSimpleBlock = (node) => {
@@ -350,16 +375,6 @@ export function renderMarkdownInHtml(html) {
   let i = 0;
   while (i < nodes.length) {
     const node = nodes[i];
-
-    // Bare text node at root
-    if (node.nodeType === Node.TEXT_NODE) {
-      const txt = node.nodeValue || '';
-      if (txt.trim()) {
-        out.push(`<p class="sutta-paragraph">${formatInlineMarkdownInHtml(escapeHtml(txt.trim()))}</p>`);
-      }
-      i++;
-      continue;
-    }
 
     if (node.nodeType !== Node.ELEMENT_NODE) {
       i++;
@@ -446,7 +461,7 @@ export function renderMarkdownInHtml(html) {
     if (headingMatch) {
       const level = Math.min(4, Math.max(1, headingMatch[1].length));
       const hTag = level === 1 ? 'h2' : `h${level}`;
-      const stripped = stripLeadingMarkerHtml(inner, /^\s*#{1,6}\s+/);
+      const stripped = stripLeadingMarkerHtml(node, /^\s*#{1,6}\s+/);
       out.push(`<${hTag}>${formatInlineMarkdownInHtml(stripped)}</${hTag}>`);
       i++;
       continue;
@@ -491,7 +506,7 @@ export function renderMarkdownInHtml(html) {
         isSimpleBlock(nodes[i]) &&
         /^>\s?/.test((nodes[i].textContent || '').trim())
       ) {
-        const qInner = stripLeadingMarkerHtml(nodes[i].innerHTML.trim(), /^\s*(?:&gt;|>)\s?/);
+        const qInner = stripLeadingMarkerHtml(nodes[i], /^\s*>\s?/);
         if (qInner.trim()) {
           quoteParas.push(`<p>${formatInlineMarkdownInHtml(qInner)}</p>`);
         }
@@ -511,7 +526,7 @@ export function renderMarkdownInHtml(html) {
         isSimpleBlock(nodes[i]) &&
         /^[-*+]\s+/.test((nodes[i].textContent || '').trim())
       ) {
-        const liInner = stripLeadingMarkerHtml(nodes[i].innerHTML.trim(), /^\s*[-*+]\s+/);
+        const liInner = stripLeadingMarkerHtml(nodes[i], /^\s*[-*+]\s+/);
         items.push(`<li>${formatInlineMarkdownInHtml(liInner)}</li>`);
         i++;
       }
@@ -527,7 +542,7 @@ export function renderMarkdownInHtml(html) {
         isSimpleBlock(nodes[i]) &&
         /^\d+\.\s+/.test((nodes[i].textContent || '').trim())
       ) {
-        const liInner = stripLeadingMarkerHtml(nodes[i].innerHTML.trim(), /^\s*\d+\.\s+/);
+        const liInner = stripLeadingMarkerHtml(nodes[i], /^\s*\d+\.\s+/);
         items.push(`<li>${formatInlineMarkdownInHtml(liInner)}</li>`);
         i++;
       }

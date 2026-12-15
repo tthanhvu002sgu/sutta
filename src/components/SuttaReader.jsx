@@ -1,9 +1,8 @@
 import { Component, Suspense, lazy, useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import DOMPurify from 'dompurify';
 import { set as setStore, del as delStore } from 'idb-keyval';
 import { readBrowserAudio } from '../data/browserLibrary';
 import { useApp } from '../context/AppContext';
-import { renderMarkdownInHtml } from '../utils/markdownHtml';
+import { textToHtml } from '../utils/markdownHtml';
 import { useMermaidReader } from '../utils/mermaidReader';
 import { useMathReader } from '../utils/mathReader';
 import { migrateSuttaToHtml, readerHtml } from '../utils/readerHtml';
@@ -337,6 +336,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
   const ref = useRef();
   const lastRenderKeyRef = useRef(null);
   const lastRenderedHtmlRef = useRef('');
+  const pastedDocument = useRef(null);
   const [resizingMark, setResizingMark] = useState(null);
 
   useEffect(() => {
@@ -344,6 +344,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
     const renderKey = `${sutta.id}::${markdownEnabled ? 'md' : 'raw'}`;
     if (lastRenderKeyRef.current !== renderKey) {
       lastRenderKeyRef.current = renderKey;
+      pastedDocument.current = null;
       ref.current.dataset.suttaId = sutta.id;
       ref.current.innerHTML = readerHtml(sutta, markdownEnabled);
       lastRenderedHtmlRef.current = ref.current.innerHTML;
@@ -352,19 +353,56 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
   useMermaidReader(ref, markdownEnabled);
   useMathReader(ref, markdownEnabled);
 
+  const handlePaste = (event) => {
+    const editor = event.currentTarget;
+    if (!markdownEnabled || !editor.isContentEditable) return;
+    const text = event.clipboardData.getData('text/plain');
+    const selection = window.getSelection();
+    if (!text || !selection?.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.commonAncestorContainer)) return;
+
+    event.preventDefault();
+    const replaceAll = (!editor.textContent.trim() && !editor.querySelector('img, hr, table, mark')) ||
+      (!range.collapsed && range.toString() === editor.textContent);
+    if (!replaceAll) {
+      // Ignore clipboard fonts and wrappers, keeping native caret and undo behavior.
+      document.execCommand('insertText', false, text);
+      return;
+    }
+
+    const raw = textToHtml(text, { enableMarkdown: false });
+    const rendered = readerHtml({ ...sutta, htmlContent: raw }, true);
+    const template = document.createElement('template');
+    template.innerHTML = rendered;
+    const preview = template.innerHTML;
+    selection.selectAllChildren(editor);
+    // Chrome can keep a heading or bold wrapper even after Select All + Delete.
+    if (!document.execCommand('insertHTML', false, preview) || editor.innerHTML !== preview) {
+      editor.replaceChildren(template.content);
+      selection.selectAllChildren(editor);
+      selection.collapseToEnd();
+    }
+    pastedDocument.current = { raw, preview };
+  };
+
   const handleBlur = () => {
     if (!ref.current) return;
     const currentHtml = ref.current.innerHTML;
+    const pasted = pastedDocument.current;
+    pastedDocument.current = null;
     if (currentHtml !== lastRenderedHtmlRef.current) {
-      const rendered = markdownEnabled ? renderMarkdownInHtml(currentHtml) : currentHtml;
-      const nextHtml = sutta.apiFormat
-        ? DOMPurify.sanitize(rendered, { USE_PROFILES: { html: true }, ADD_ATTR: ['target'], FORBID_ATTR: ['style'] })
-        : rendered;
+      if (pasted?.preview === currentHtml) {
+        updateSuttaContent(pasted.raw);
+        lastRenderedHtmlRef.current = ref.current.innerHTML;
+        return;
+      }
+      const nextHtml = currentHtml ? readerHtml({ ...sutta, htmlContent: currentHtml }, markdownEnabled) : '';
       if (nextHtml !== currentHtml) {
         ref.current.innerHTML = nextHtml;
       }
-      lastRenderedHtmlRef.current = ref.current.innerHTML;
       updateSuttaContent(ref.current.innerHTML);
+      lastRenderedHtmlRef.current = ref.current.innerHTML;
     }
   };
 
@@ -530,6 +568,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
         spellCheck={false}
         contentEditable={!isPagedMode && !isMobile && !annotationMode && !resizingMark}
         suppressContentEditableWarning
+        onPaste={handlePaste}
         onBlur={handleBlur}
         onMouseUp={handleMouseUp}
         onDoubleClick={handleDoubleClick}
@@ -1250,14 +1289,14 @@ export default function SuttaReader({ sutta, passageTarget, finishJump, isMobile
           updateSutta(sutta.id, { htmlContent: newHtml });
         } else {
           if (editorEl) {
-            editorEl.innerHTML = sutta.htmlContent || migrateSuttaToHtml(sutta);
+            editorEl.innerHTML = readerHtml(sutta, settings.markdownEnabled !== false && sutta.apiFormat !== 'plain');
           }
         }
         return;
       }
     }
     updateSutta(sutta.id, { htmlContent: newHtml });
-  }, [sutta, updateSutta, removeAnnotation]);
+  }, [sutta, updateSutta, removeAnnotation, settings.markdownEnabled]);
 
 
   const handleRemoveMark = useCallback((annotationId) => {
