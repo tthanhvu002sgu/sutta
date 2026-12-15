@@ -39,6 +39,9 @@ import { compactReaderQuery } from './utils/readerDefaults';
 function AppShell() {
   const { setActiveSuttaId, setView, activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
   const { account, authEnabled, authNotice, signIn } = useApp();
+  const [unlockedId, setUnlockedId] = useState(null);
+  const readerLocked = !activeSutta || unlockedId !== activeSutta.id;
+  if (unlockedId !== null && readerLocked) setUnlockedId(null);
   const [libraryMode, setLibraryMode] = useState(null);
   const [passageTarget, setPassageTarget] = useState(null);
   const finishJump = useCallback(() => setPassageTarget(null), []);
@@ -142,10 +145,22 @@ function AppShell() {
     window.addEventListener('mouseup', stopDrag);
   }, [rightSidebarWidth]);
 
+  const readerId = view === 'reader' ? activeSutta?.id : null;
+  const toggleReaderLock = useCallback(() => {
+    if (!readerId) return;
+    if (!readerLocked && document.activeElement?.closest('.reader-container')) {
+      document.activeElement.blur();
+    }
+    setUnlockedId(readerLocked ? readerId : null);
+  }, [readerId, readerLocked]);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (document.querySelector('dialog:modal')) return;
-      if (e.key === 'F11' || e.code === 'F11') {
+      if (readerId && e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && e.code === 'KeyL') {
+        e.preventDefault();
+        if (!e.repeat && !e.isComposing) toggleReaderLock();
+      } else if (e.key === 'F11' || e.code === 'F11') {
         e.preventDefault();
         setIsDeepMode(prev => !prev);
       } else if (e.key === 'Escape' && isDeepMode) {
@@ -157,7 +172,7 @@ function AppShell() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isDeepMode, setIsDeepMode]);
+  }, [isDeepMode, setIsDeepMode, readerId, toggleReaderLock]);
 
   const annotationCount = activeSutta
     ? Object.keys(activeSutta.annotations || {}).length
@@ -582,6 +597,21 @@ function AppShell() {
             {/* View modes */}
             <div className="toolbar-cluster">
               <button
+                id="toolbar-lock"
+                className={`tbar-btn ${readerLocked ? 'active' : ''}`}
+                aria-pressed={readerLocked}
+                aria-label="Khóa chỉnh sửa"
+                aria-keyshortcuts="Control+Alt+L"
+                title={readerLocked ? 'Mở khóa chỉnh sửa (Ctrl+Alt+L)' : 'Khóa chỉnh sửa và ẩn con trỏ (Ctrl+Alt+L)'}
+                onClick={toggleReaderLock}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <rect x="4" y="10" width="16" height="12" rx="2" />
+                  <path d={readerLocked ? 'M7 10V7a5 5 0 0 1 10 0v3' : 'M7 10V7a5 5 0 0 1 10 0'} />
+                </svg>
+                <span>{readerLocked ? 'Đã khóa' : 'Khóa'}</span>
+              </button>
+              <button
                 className={`tbar-btn ${isDeepMode ? 'active' : ''}`}
                 onClick={() => { closeMobilePanel(); setIsDeepMode(!isDeepMode); }}
                 title="Chế độ đọc tập trung (F11)"
@@ -825,7 +855,7 @@ function AppShell() {
         {view === 'settings' ? (
           <Settings />
         ) : activeSutta ? (
-          <SuttaReader sutta={activeSutta} contentsRef={contentsRef} passageTarget={passageTarget} finishJump={finishJump}
+          <SuttaReader locked={readerLocked} sutta={activeSutta} contentsRef={contentsRef} passageTarget={passageTarget} finishJump={finishJump}
             isMobile={isCompact} onOpenAnnotation={openAnnotations} />
         ) : (
           <div className="empty-state">
@@ -858,6 +888,7 @@ function AppShell() {
               <div className="right-sidebar-title">Chú giải</div>
               <button
                 className="btn btn-sm btn-primary"
+                disabled={readerLocked}
                 onClick={() => {
                   closeMobilePanel();
                   window.dispatchEvent(new CustomEvent('create-standalone-annotation'));
@@ -871,6 +902,7 @@ function AppShell() {
             </div>
             <div className="sidebar-list right-sidebar-list">
               <RightSidebarAnnotations
+                locked={readerLocked}
                 annotations={activeSutta.annotations}
                 suttaId={activeSutta.id}
                 onCloseMobile={closeMobilePanel}
@@ -891,6 +923,7 @@ function AppShell() {
 
 const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
   annotations,
+  locked,
   suttaId,
   onCloseMobile,
   removeAnnotation,
@@ -902,7 +935,7 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
     return (
       <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', marginTop: 20, lineHeight: 1.6 }}>
         Chưa có chú giải nào.<br />
-        Bấm <strong>"+ Thêm chú giải"</strong> ở trên hoặc bôi đen văn bản để tạo chú thích.
+        {!locked && <>Bấm <strong>"+ Thêm chú giải"</strong> ở trên hoặc bôi đen văn bản để tạo chú thích.</>}
       </div>
     );
   }
@@ -920,6 +953,7 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
             <button
               type="button"
               className="anno-card-content"
+              disabled={locked && isStandalone}
               onClick={() => {
                 if (isStandalone) {
                   onCloseMobile();
@@ -941,7 +975,7 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
               </span>
               <span className="anno-card-note">{anno.note}</span>
             </button>
-            <div className="anno-card-actions">
+            {!locked && <div className="anno-card-actions">
               <button
                 className="icon-btn"
                 onClick={() => {
@@ -977,7 +1011,7 @@ const RightSidebarAnnotations = memo(function RightSidebarAnnotations({
               >
                 <IconTrash size={13} />
               </button>
-            </div>
+            </div>}
           </div>
         );
       })}

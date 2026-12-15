@@ -2657,3 +2657,20 @@ input[type="color"] {
 .passage-dialog label { display: grid; gap: .4rem; margin-bottom: .8rem; }
 .passage-dialog small { display: block; color: var(--text-muted); margin-bottom: .5rem; }
 .save-passage { position: fixed; z-index: 1100; bottom: max(4rem, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+
+.reader-container[data-locked="true"] .editor-area,
+.reader-container[data-locked="true"] .editor-area * {
+  cursor: none !important;
+  caret-color: transparent;
+}
+
+.reader-container[data-locked="true"] .editor-area :is(button, a, input, [role="button"]),
+.reader-container[data-locked="true"] .editor-area :is(button, a, [role="button"]) * {
+  cursor: pointer !important;
+}
+
+.reader-container[data-locked="true"] button:disabled,
+#reader-notes button:disabled {
+  cursor: default !important;
+  opacity: .5;
+}

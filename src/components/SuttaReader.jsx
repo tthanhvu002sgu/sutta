@@ -135,7 +135,7 @@ function AnnotationPopup({ annotationId, initialWord, isStandalone, suttaId, onC
   );
 }
 
-function AnnotationTooltip({ annotation, x, y, pinned, onClose, onEdit, annotationId, suttaId, onRemoveMark }) {
+function AnnotationTooltip({ locked, annotation, x, y, pinned, onClose, onEdit, annotationId, suttaId, onRemoveMark }) {
   const { removeAnnotation } = useApp();
   const ref = useRef();
 
@@ -160,11 +160,11 @@ function AnnotationTooltip({ annotation, x, y, pinned, onClose, onEdit, annotati
       <div>{annotation.note}</div>
       {pinned && (
         <div className="annotation-tooltip-actions">
-          <button className="tooltip-btn" onClick={onEdit}>
+          <button className="tooltip-btn" disabled={locked} onClick={onEdit}>
             <IconEdit size={12} />
             <span>Sửa</span>
           </button>
-          <button className="tooltip-btn danger" onClick={() => { removeAnnotation(suttaId, annotationId); if(onRemoveMark) onRemoveMark(annotationId); onClose(); }}>
+          <button className="tooltip-btn danger" disabled={locked} onClick={() => { removeAnnotation(suttaId, annotationId); if(onRemoveMark) onRemoveMark(annotationId); onClose(); }}>
             <IconTrash size={12} />
             <span>Xóa</span>
           </button>
@@ -333,12 +333,13 @@ function FindReplaceBar({
   );
 }
 
-function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateSuttaContent, isMobile, onOpenFindReplace, isPagedMode, markdownEnabled }) {
+function FullEditor({ locked, sutta, annotationMode, onShowPopup, onShowTooltip, updateSuttaContent, isMobile, onOpenFindReplace, isPagedMode, markdownEnabled }) {
   const ref = useRef();
   const lastRenderKeyRef = useRef(null);
   const lastRenderedHtmlRef = useRef('');
   const pastedDocument = useRef(null);
   const [resizingMark, setResizingMark] = useState(null);
+  if (locked && resizingMark) setResizingMark(null);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -442,6 +443,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
   }, [updateSuttaContent, onShowPopup]);
 
   useEffect(() => {
+    if (locked) return;
     const handleShortcutAnnotate = () => {
       if (resizingMark) return;
       const sel = window.getSelection();
@@ -451,7 +453,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
 
     window.addEventListener('shortcut-annotate', handleShortcutAnnotate);
     return () => window.removeEventListener('shortcut-annotate', handleShortcutAnnotate);
-  }, [createAnnotation, resizingMark]);
+  }, [createAnnotation, resizingMark, locked]);
 
   const handleMouseUp = (e) => {
     if (resizingMark) return;
@@ -567,12 +569,12 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
         ref={ref}
         className="full-editor"
         spellCheck={false}
-        contentEditable={!isPagedMode && !isMobile && !annotationMode && !resizingMark}
+        contentEditable={!locked && !isPagedMode && !isMobile && !annotationMode && !resizingMark}
         suppressContentEditableWarning
         onPaste={handlePaste}
-        onBlur={handleBlur}
+        onBlur={locked ? undefined : handleBlur}
         onMouseUp={handleMouseUp}
-        onDoubleClick={handleDoubleClick}
+        onDoubleClick={locked ? undefined : handleDoubleClick}
         onKeyDown={(e) => {
           if (e.ctrlKey && e.key === 'h') {
             e.preventDefault();
@@ -609,7 +611,7 @@ function FullEditor({ sutta, annotationMode, onShowPopup, onShowTooltip, updateS
         }}
         style={{ cursor: annotationMode ? 'crosshair' : 'text', minHeight: '300px', outline: 'none' }}
       />
-      {!annotationMode && !resizingMark && <SavePassage editorRef={ref} sutta={sutta} />}
+      {!locked && !annotationMode && !resizingMark && <SavePassage editorRef={ref} sutta={sutta} />}
       {resizingMark && (
         <div style={{
           position: 'fixed',
@@ -741,7 +743,7 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 }
 
 
-export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
+export default function SuttaReader({ locked = true, sutta, contentsRef, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
   const { showToast, annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
   const { account, browserPrefix } = useApp();
   const audioCacheKey = account ? `sutta-account-audio:${account.id}:${sutta.id}` : `${browserPrefix}audio-${sutta.id}`;
@@ -750,6 +752,11 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
   const [contentsOpen, setContentsOpen] = useState(false);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
   const [findReplace, setFindReplace] = useState({ visible: false, findText: '', focusReplace: false });
+  if (locked) {
+    if (isEditingSummary) setIsEditingSummary(false);
+    if (findReplace.visible) setFindReplace({ ...findReplace, visible: false });
+    if (popup) setPopup(null);
+  }
   const scrollAreaRef = useRef();
   
   // Paged mode state & refs
@@ -1318,6 +1325,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
   }, [updateSuttaContent]);
 
   useEffect(() => {
+    if (locked) return;
     const handleEdit = (e) => {
       setPopup({
         annotationId: e.detail.annotationId,
@@ -1339,12 +1347,12 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
       window.removeEventListener('edit-annotation', handleEdit);
       window.removeEventListener('create-standalone-annotation', handleCreateStandalone);
     };
-  }, []);
+  }, [locked]);
 
   const renderHeaderAndMetadata = () => (
     <>
-      <h1 className="sutta-title" contentEditable={!isMobile} suppressContentEditableWarning onBlur={e => updateSutta(sutta.id, {title: e.target.innerText})}>{sutta.title}</h1>
-      {sutta.subtitle && <div className="sutta-subtitle" contentEditable={!isMobile} suppressContentEditableWarning onBlur={e => updateSutta(sutta.id, {subtitle: e.target.innerText})}>{sutta.subtitle}</div>}
+      <h1 className="sutta-title" contentEditable={!locked && !isMobile} suppressContentEditableWarning onBlur={e => updateSutta(sutta.id, {title: e.target.innerText})}>{sutta.title}</h1>
+      {sutta.subtitle && <div className="sutta-subtitle" contentEditable={!locked && !isMobile} suppressContentEditableWarning onBlur={e => updateSutta(sutta.id, {subtitle: e.target.innerText})}>{sutta.subtitle}</div>}
 
       <div className="sutta-metadata" id="sutta-metadata-bar">
         <span className="sutta-meta-stat">~{readingTime.minutes} phút đọc</span>
@@ -1360,6 +1368,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
         <input
           type="file"
           ref={audioFileInputRef}
+          disabled={locked}
           accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac"
           style={{ display: 'none' }}
           onChange={handleUploadAudioFile}
@@ -1378,6 +1387,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
               </button>
               <button
                 className="meta-audio-btn"
+                disabled={locked}
                 onClick={() => audioFileInputRef.current?.click()}
                 title="Đổi file audio mới"
               >
@@ -1388,6 +1398,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
           ) : (
             <button
               className="meta-audio-btn"
+              disabled={locked}
               onClick={() => audioFileInputRef.current?.click()}
               title="Tải file audio từ máy tính (MP3, WAV, M4A...)"
             >
@@ -1411,6 +1422,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
               </button>
               <button
                 className={`segmented-option ${isEditingSummary ? 'active' : ''}`}
+                disabled={locked}
                 onClick={() => setIsEditingSummary(true)}
               >
                 Sửa
@@ -1452,25 +1464,26 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
         <div className="markdown-body" style={{ fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6 }}>
           {sutta.summaryContent ? (
             <SummaryBoundary key={sutta.id}>
-              <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} onAttach={handleAttachSummaryImage}
+              <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} onAttach={locked ? undefined : handleAttachSummaryImage}
                 onLayout={calculatePagination} />
             </SummaryBoundary>
           ) : (
             <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
-              Chưa có nội dung. Bấm "Sửa" để dán bản giải thích vào đây.
+              Chưa có nội dung.{!locked && ' Bấm "Sửa" để dán bản giải thích vào đây.'}
             </div>
           )}
         </div>
       )
     ) : (
       <FullEditor
+        locked={locked}
         sutta={sutta}
         isMobile={isMobile}
         isPagedMode={isPagedMode}
         markdownEnabled={settings.markdownEnabled !== false && sutta.apiFormat !== 'plain'}
-        annotationMode={annotationMode}
+        annotationMode={!locked && annotationMode}
         onShowPopup={setPopup}
-        onOpenFindReplace={handleOpenFindReplace}
+        onOpenFindReplace={locked ? undefined : handleOpenFindReplace}
         onShowTooltip={(data) => {
           if (!isPopupMode) {
             if (data && data.pinned) {
@@ -1497,7 +1510,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
   );
 
   return (
-    <div className="reader-container" style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', position: 'relative', background: 'var(--bg)', color: 'var(--text)' }}>
+    <div className="reader-container" data-locked={locked} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', position: 'relative', background: 'var(--bg)', color: 'var(--text)' }}>
       <ReaderContents ref={contentsRef} onOpenChange={setContentsOpen} areaRef={isPagedMode ? pagedWrapperRef : scrollAreaRef}
         paged={isPagedMode} summary={showSummary} editing={showSummary && isEditingSummary}
         onJump={(page) => {
@@ -1615,6 +1628,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
 
           {tooltip && sutta.annotations && sutta.annotations[tooltip.annotationId] && (
             <AnnotationTooltip
+              locked={locked}
               annotation={sutta.annotations[tooltip.annotationId]}
               x={tooltip.x}
               y={tooltip.y}
@@ -1684,6 +1698,7 @@ export default function SuttaReader({ sutta, contentsRef, passageTarget, finishJ
 
           {tooltip && sutta.annotations && sutta.annotations[tooltip.annotationId] && (
             <AnnotationTooltip
+              locked={locked}
               annotation={sutta.annotations[tooltip.annotationId]}
               x={tooltip.x}
               y={tooltip.y}

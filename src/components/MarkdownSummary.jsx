@@ -41,7 +41,7 @@ function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
   const [failedSource, setFailedSource] = useState(null);
   const localOnly = /^(?:sutta-image:|file:|blob:|[a-z]:(?:[\\/]|%5c)|%5c%5c)/i.test(url);
   const relative = Boolean(url) && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
-  const canAttach = localOnly || relative;
+  const canAttach = onAttach && (localOnly || relative);
   const source = getSummaryImageSource(images, url) || (isSummaryImageSource(url) ? url : '')
     || (localOnly ? '' : defaultUrlTransform(url));
 
