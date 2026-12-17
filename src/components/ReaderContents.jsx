@@ -1,8 +1,7 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import { IconClose } from './Icons';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { IconChevronRight } from './Icons';
 
-function readContents(area, summary, paged) {
-  const body = area.querySelector(summary ? '.markdown-body' : '.full-editor');
+function readContents(area, body, paged) {
   if (!body) return [];
   const origin = (paged ? body : area).getBoundingClientRect();
   const stride = body.clientWidth + 40; // Same column gap as goToPage.
@@ -16,44 +15,63 @@ function readContents(area, summary, paged) {
     while (levels.at(-1) >= level) levels.pop();
     levels.push(level);
     const page = 1 + Math.floor((rect.left - origin.left + body.scrollLeft) / stride);
-    const reached = paged ? page <= Math.round(body.scrollLeft / stride) + 1 : rect.top <= origin.top + 32;
-    items.push({ heading, text, depth: levels.length - 1, page, reached });
+    const top = rect.top - origin.top + area.scrollTop;
+    items.push({ heading, text, depth: levels.length - 1, page, top });
   }
   return items;
 }
 
-export default function ReaderContents({ ref, onOpenChange, areaRef, paged, summary, editing, onJump }) {
-  const dialog = useRef(null);
-  const [items, setItems] = useState(null);
-  const open = items !== null;
-  useImperativeHandle(ref, () => ({
-    open() {
-      setItems(readContents(areaRef.current, summary, paged));
-      dialog.current.showModal();
-      onOpenChange(true);
-    },
-  }));
+export default function ReaderContents({ areaRef, paged, summary, editing, onJump }) {
+  const nav = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState([]);
+  const [current, setCurrent] = useState(-1);
 
   useLayoutEffect(() => {
     if (!open || editing) return;
     const area = areaRef.current;
-    const refresh = () => setItems(readContents(area, summary, paged));
+    let headings = [];
+    let body;
+    const track = () => {
+      if (!body) return;
+      if (paged) {
+        const page = Math.round(body.scrollLeft / (body.clientWidth + 40)) + 1;
+        setCurrent(headings.findLastIndex(item => item.page <= page));
+      } else {
+        // The final heading may never reach the top of the viewport.
+        const atEnd = area.scrollTop > 0 && area.scrollTop + area.clientHeight >= area.scrollHeight - 1;
+        const top = area.scrollTop + 32;
+        setCurrent(atEnd ? headings.length - 1 : headings.findLastIndex(item => item.top <= top));
+      }
+    };
+    const refresh = () => {
+      const next = area.querySelector(summary ? '.markdown-body' : '.full-editor');
+      if (next !== body) {
+        if (body) resize.unobserve(body);
+        body = next;
+        if (body) resize.observe(body);
+      }
+      headings = readContents(area, body, paged);
+      setItems(headings);
+      track();
+    };
     const resize = new ResizeObserver(refresh);
     const changes = new MutationObserver(refresh);
     resize.observe(area);
     changes.observe(area, { childList: true, subtree: true, characterData: true });
+    area.addEventListener('scroll', track, true);
     return () => {
+      area.removeEventListener('scroll', track, true);
       resize.disconnect();
       changes.disconnect();
     };
   }, [open, areaRef, editing, paged, summary]);
 
   useLayoutEffect(() => {
-    if (open) dialog.current.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
-  }, [open]);
+    nav.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }, [current, items]);
 
   function jump(item) {
-    dialog.current.close();
     onJump(item?.page ?? 1);
     if (!paged) {
       const area = areaRef.current;
@@ -63,35 +81,30 @@ export default function ReaderContents({ ref, onOpenChange, areaRef, paged, summ
     }
   }
 
-  const current = items?.findLastIndex(item => item.reached);
   return (
-    <dialog ref={dialog} className="passage-dialog reader-contents" aria-labelledby="contents-title"
-      onClose={() => { setItems(null); onOpenChange(false); }} onClick={e => {
-        if (e.target !== e.currentTarget) return;
-        const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
-        if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) dialog.current.close();
-      }}>
-      <header>
-        <h2 id="contents-title">Mục lục</h2>
-        <button className="icon-btn" aria-label="Đóng mục lục" onClick={() => dialog.current.close()}>
-          <IconClose size={18} />
-        </button>
-      </header>
-      {editing ? <p>Chuyển sang chế độ xem để dùng mục lục của bản giải thích.</p> : (
-        <nav aria-label={summary ? 'Bản giải thích' : 'Bản kinh'}>
-          <button aria-current={current === -1 ? 'location' : undefined} onClick={() => jump()}>
-            {summary ? 'Đầu bản giải thích' : 'Đầu bản kinh'}
-          </button>
-          {items?.map((item, i) => (
-            <button key={i} aria-current={current === i ? 'location' : undefined}
-              style={{ paddingInlineStart: 12 + item.depth * 16 }} onClick={() => jump(item)}>
-              {item.text}
-              {paged && <span>Tr. {item.page}</span>}
+    <section className="reader-contents">
+      <button className="contents-toggle" aria-expanded={open} aria-controls="reader-contents-list"
+        onClick={() => setOpen(value => !value)}>
+        <IconChevronRight size={16} />
+        Mục lục
+      </button>
+      <div id="reader-contents-list" hidden={!open}>
+        {editing ? <p>Chuyển sang chế độ xem để dùng mục lục của bản giải thích.</p> : (
+          <nav ref={nav} aria-label={summary ? 'Bản giải thích' : 'Bản kinh'}>
+            <button aria-current={current === -1 ? 'location' : undefined} onClick={() => jump()}>
+              {summary ? 'Đầu bản giải thích' : 'Đầu bản kinh'}
             </button>
-          ))}
-          {items?.length === 0 && <p>Bài này chưa có tiêu đề mục.</p>}
-        </nav>
-      )}
-    </dialog>
+            {items.map((item, i) => (
+              <button key={i} aria-current={current === i ? 'location' : undefined}
+                style={{ paddingInlineStart: 12 + item.depth * 16 }} onClick={() => jump(item)}>
+                {item.text}
+                {paged && <span>Tr. {item.page}</span>}
+              </button>
+            ))}
+            {items.length === 0 && <p>Bài này chưa có tiêu đề mục.</p>}
+          </nav>
+        )}
+      </div>
+    </section>
   );
 }

@@ -2625,9 +2625,33 @@ input[type="color"] {
   color: var(--text);
 }
 .passage-dialog::backdrop { background: rgb(0 0 0 / 40%); }
-.contents-trigger.icon-btn { width: 44px; height: 44px; }
-.reader-contents[open] { display: flex; flex-direction: column; }
-.reader-contents nav { overflow-y: auto; overscroll-behavior: contain; }
+/* The editor scrolls independently below this pinned section. */
+.reader-contents {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.contents-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 18px;
+  min-height: 38px;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font: 600 14px var(--ui-font);
+  cursor: pointer;
+}
+.contents-toggle:hover { background: var(--bg2); }
+.contents-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+#reader-contents-list {
+  max-height: min(28dvh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 10px 6px;
+}
+.reader-contents p { padding-inline: 12px; color: var(--text-muted); }
 .reader-contents nav button {
   display: flex;
   align-items: baseline;
@@ -2648,7 +2672,6 @@ input[type="color"] {
 .reader-contents nav button:hover { background: var(--bg2); }
 .reader-contents nav button[aria-current] { background: var(--bg3); font-weight: 600; }
 .reader-contents nav span { white-space: nowrap; font-size: 13px; color: var(--text-muted); }
-.reader-contents nav p { padding-inline: 12px; color: var(--text-muted); }
 .passage-dialog header, .passage-dialog footer { display: flex; align-items: center; gap: .5rem; }
 .passage-dialog header { justify-content: space-between; margin-bottom: 1rem; }
 .passage-dialog h2 { margin: 0; font-size: 1.15rem; }

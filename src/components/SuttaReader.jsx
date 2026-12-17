@@ -743,13 +743,12 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 }
 
 
-export default function SuttaReader({ locked = true, sutta, contentsRef, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
+export default function SuttaReader({ locked = true, sutta, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
   const { showToast, annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
   const { account, browserPrefix } = useApp();
   const audioCacheKey = account ? `sutta-account-audio:${account.id}:${sutta.id}` : `${browserPrefix}audio-${sutta.id}`;
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
-  const [contentsOpen, setContentsOpen] = useState(false);
   const [isEditingSummary, setIsEditingSummary] = useState(false);
   const [findReplace, setFindReplace] = useState({ visible: false, findText: '', focusReplace: false });
   if (locked) {
@@ -1125,7 +1124,7 @@ export default function SuttaReader({ locked = true, sutta, contentsRef, passage
 
   // Auto-scroll effect
   useEffect(() => {
-    if (!autoScroll || contentsOpen) return;
+    if (!autoScroll) return;
 
     if (isPagedMode) {
       const intervalMs = Math.max(1500, (15 / autoScrollSpeed) * 1000);
@@ -1170,7 +1169,7 @@ export default function SuttaReader({ locked = true, sutta, contentsRef, passage
 
       return () => cancelAnimationFrame(animationFrameId);
     }
-  }, [autoScroll, contentsOpen, autoScrollSpeed, isPagedMode, totalPages, setAutoScroll, getActiveColumnContainer, goToPage]);
+  }, [autoScroll, autoScrollSpeed, isPagedMode, totalPages, setAutoScroll, getActiveColumnContainer, goToPage]);
 
   const restoreTimer = useRef(null);
   // Restore scroll position when loading/switching sutta
@@ -1511,7 +1510,7 @@ export default function SuttaReader({ locked = true, sutta, contentsRef, passage
 
   return (
     <div className="reader-container" data-locked={locked} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', position: 'relative', background: 'var(--bg)', color: 'var(--text)' }}>
-      <ReaderContents ref={contentsRef} onOpenChange={setContentsOpen} areaRef={isPagedMode ? pagedWrapperRef : scrollAreaRef}
+      <ReaderContents areaRef={isPagedMode ? pagedWrapperRef : scrollAreaRef}
         paged={isPagedMode} summary={showSummary} editing={showSummary && isEditingSummary}
         onJump={(page) => {
           clearTimeout(restoreTimer.current);
