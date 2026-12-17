@@ -96,9 +96,11 @@ export default function ReaderContents({ areaRef, paged, summary, editing, onJum
             </button>
             {items.map((item, i) => (
               <button key={i} aria-current={current === i ? 'location' : undefined}
-                style={{ paddingInlineStart: 12 + item.depth * 16 }} onClick={() => jump(item)}>
-                {item.text}
-                {paged && <span>Tr. {item.page}</span>}
+                className="contents-item" data-depth={item.depth}
+                style={{ '--depth': item.depth }} onClick={() => jump(item)}>
+                <span className="contents-level">Cấp {item.depth + 1}</span>
+                <span className="contents-text">{item.text}</span>
+                {paged && <span className="contents-page">Tr. {item.page}</span>}
               </button>
             ))}
             {items.length === 0 && <p>Bài này chưa có tiêu đề mục.</p>}
