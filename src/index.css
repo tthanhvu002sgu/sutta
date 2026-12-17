@@ -2722,7 +2722,6 @@ input[type="color"] {
 
 .reader-container[data-locked="true"] .editor-area,
 .reader-container[data-locked="true"] .editor-area * {
-  cursor: none !important;
   caret-color: transparent;
 }
 
