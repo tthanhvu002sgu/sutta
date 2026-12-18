@@ -141,6 +141,10 @@ Khi bài chỉ còn mã ảnh, trình đọc và trình sửa tìm ảnh cùng m
 
 ## 6. API thư viện kinh dùng chung
 
+Đăng nhập Google bằng tài khoản chủ thư viện trên máy chủ muốn công bố. Trong trình đọc, chọn **Xuất file → Công bố qua API** (trên điện thoại, mở bảng công cụ). Kiểm tra tiêu đề, phụ đề và văn bản rồi chọn **Công bố**. Sao chép liên kết JSON hiện ra để chia sẻ. Người đọc không cần khóa. Nếu chưa đăng nhập, có thể dùng `SUTTA_API_KEY` khi máy chủ đã cấu hình khóa này. Liên kết localhost chỉ dùng trên máy đang chạy ứng dụng.
+
+Bản công khai là bản chụp tại thời điểm gửi. Để đăng lại sau khi sửa, mở cùng mục, kiểm tra liên kết bản hiện tại rồi chọn **Cập nhật bản công khai**. Thao tác này giữ nguyên tóm tắt đã có trên máy chủ. Ứng dụng không gửi tóm tắt cá nhân, chú giải, âm thanh hay vị trí đọc. Xóa bài trong trình duyệt không gỡ bài khỏi API.
+
 | Phương thức | Đường dẫn | Công dụng |
 | --- | --- | --- |
 | `GET` | `/api/suttas` | Liệt kê ID, tiêu đề và phiên bản. Thêm `?include=content` để nhận cả nội dung. |

@@ -1486,6 +1486,17 @@ mark.annotated.active-annotation {
   animation: slideUp var(--dur-med) var(--ease-out);
 }
 
+.publish-dialog {
+  margin: auto;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  font-family: var(--ui-font);
+}
+
+.publish-dialog::backdrop {
+  background: rgba(15, 14, 12, 0.45);
+}
+
 .modal-header {
   display: flex;
   align-items: center;

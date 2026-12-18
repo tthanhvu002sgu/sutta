@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { ApiError, hasBearerKey, json, readJson } from './suttaApi.js';
+import { ApiError, createSuttaApi, hasBearerKey, json, readJson } from './suttaApi.js';
 import { BACKUP_KEY } from './backupApi.js';
-import { createRedisCommand, RedisCommandError } from './suttaStore.js';
+import { createRedisCommand, createRedisStore, RedisCommandError } from './suttaStore.js';
 import { createAccountLibraryStore, MAX_LIBRARY_BYTES } from './accountLibraryStore.js';
 import { isSuttaBackup } from '../src/data/backupFormat.js';
 import { emptyLibrary, importLibrary, normalizeLibrary } from '../src/data/personalLibrary.js';
@@ -78,7 +78,7 @@ function loadOrigin(value) {
   return null;
 }
 
-export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
+export function createAccountApi(env, { verifyGoogle = googleAccount, publicStore } = {}) {
   const {
     GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret, SUTTA_APP_ORIGIN: appOrigin,
     UPSTASH_REDIS_REST_URL: redisUrl, UPSTASH_REDIS_REST_TOKEN: redisToken, SUTTA_BACKUP_KEY: backupKey,
@@ -181,6 +181,12 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
       }
       if (!account || req.headers['x-sutta-account'] !== account.id) {
         throw new ApiError(401, 'Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.');
+      }
+      if (path === '/api/me/publish' && ['POST', 'PATCH'].includes(req.method)) {
+        if (!await isOwner(account)) throw new ApiError(403, 'Chỉ chủ thư viện mới có thể công bố bài.');
+        const store = publicStore ?? createRedisStore(redisUrl, redisToken);
+        const id = url.searchParams.get('id') ?? undefined;
+        return createSuttaApi({ store, ownerAuthorized: true })(req, res, id);
       }
       if (req.method === 'POST' && path === '/api/auth/logout') {
         await command('DEL', sessionKey(token));

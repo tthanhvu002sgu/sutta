@@ -52,13 +52,14 @@ export default defineConfig(({ mode }) => ({
       const env = loadEnv(mode, server.config.root, ['SUTTA_', 'UPSTASH_', 'GOOGLE_'])
       const { SUTTA_API_KEY: key } = env
       const path = resolve(server.config.root, 'sutta-store.local')
-      const handle = createSuttaApi({ key, store: createLocalStore(path) })
+      const publicStore = createLocalStore(path)
+      const handle = createSuttaApi({ key, store: publicStore })
       server.watcher.unwatch([path, `${path}.tmp`])
       server.middlewares.use('/api/backup', createBackupApi(env))
-      const accountApi = createAccountApi(env)
+      const accountApi = createAccountApi(env, { publicStore })
       server.middlewares.use((req, res, next) => {
         const { pathname } = new URL(req.url, 'http://localhost')
-        if (pathname.startsWith('/api/auth/') || pathname === '/api/me/library') return accountApi(req, res)
+        if (pathname.startsWith('/api/auth/') || pathname.startsWith('/api/me/')) return accountApi(req, res)
         next()
       })
       server.middlewares.use('/api/suttas', (req, res) => {

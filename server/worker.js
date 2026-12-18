@@ -10,7 +10,7 @@ const accountApi = createAccountApi(env);
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
   if (pathname === '/api/backup') return createBackupApi(env)(req, res);
-  if (pathname.startsWith('/api/auth/') || pathname === '/api/me/library') return accountApi(req, res);
+  if (pathname.startsWith('/api/auth/') || pathname.startsWith('/api/me/')) return accountApi(req, res);
   const suttaRoute = /^\/api\/suttas(?:\/([^/]+))?\/?$/.exec(pathname);
   if (suttaRoute) return createHostedSuttaApi(env)(req, res, suttaRoute[1]);
   res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });

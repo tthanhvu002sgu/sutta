@@ -59,6 +59,7 @@ async function withApi(context, ownerEmail = owner.email, observeRedis) {
     UPSTASH_REDIS_REST_URL: 'https://redis.example', UPSTASH_REDIS_REST_TOKEN: 'redis-token',
     SUTTA_OWNER_GOOGLE_EMAIL: ownerEmail, SUTTA_BACKUP_KEY: 'backup-key',
   }, {
+    publicStore: { get: () => null, save: () => true },
     verifyGoogle(code) {
       assert.ok([owner.id, other.id].includes(code));
       return code === owner.id ? owner : other;
@@ -176,6 +177,21 @@ test('position updates preserve inline documents and share the full-library revi
       updatePositions(request, second, 2, { sample: 345 }),
     ]);
     assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 412]);
+  });
+});
+
+test('only the signed-in owner on the app origin can publish without a key', async () => {
+  await withApi(async (request, signIn) => {
+    const post = headers => request('/api/me/publish', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ id: 'test-doc', title: 'Test', text: 'Public text' }),
+    });
+    assert.equal((await post({ Origin: origin })).status, 401);
+    assert.equal((await post(await signIn(other))).status, 403);
+    const headers = await signIn(owner);
+    assert.equal((await post({ ...headers, Origin: 'https://other.example' })).status, 403);
+    assert.equal((await post({ ...headers, 'X-Sutta-Account': other.id })).status, 401);
+    assert.equal((await post(headers)).status, 201);
   });
 });
 

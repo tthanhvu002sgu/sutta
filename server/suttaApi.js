@@ -92,7 +92,7 @@ export function json(res, status, value) {
   res.end(JSON.stringify(value));
 }
 
-export function createSuttaApi({ key, store }) {
+export function createSuttaApi({ key, store, ownerAuthorized = false }) {
   return async function handle(req, res, id) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-Match');
@@ -132,8 +132,8 @@ export function createSuttaApi({ key, store }) {
         res.setHeader('Allow', allowed);
         throw new ApiError(405, 'Method not allowed.');
       }
-      if (!key || !store) throw new ApiError(503, 'Writes are not configured.');
-      if (!hasBearerKey(req.headers.authorization, key)) {
+      if ((!key && !ownerAuthorized) || !store) throw new ApiError(503, 'Writes are not configured.');
+      if (!ownerAuthorized && !hasBearerKey(req.headers.authorization, key)) {
         res.setHeader('WWW-Authenticate', 'Bearer');
         throw new ApiError(401, 'A valid Bearer API key is required.');
       }

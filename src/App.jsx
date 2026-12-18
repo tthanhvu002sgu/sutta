@@ -7,6 +7,7 @@ import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
 import Settings from './components/Settings';
 import UploadModal from './components/UploadModal';
+import PublishDialog from './components/PublishDialog';
 import ResponsivePanel from './components/ResponsivePanel';
 import { escapeHtml } from './utils/markdownHtml';
 import {
@@ -54,6 +55,7 @@ function AppShell() {
     setPassageTarget({ suttaId, passage });
   }
   const [showUpload, setShowUpload] = useState(false);
+  const [publishing, setPublishing] = useState(null);
   const [rightSidebarWidth, setRightSidebarWidth] = useState(300);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [exportMenuPos, setExportMenuPos] = useState({ top: 0, left: 0 });
@@ -791,6 +793,9 @@ function AppShell() {
                 <button className="btn btn-sm btn-ghost" onClick={() => { closeMobilePanel(); copyShareUrl(true); }}>
                   <IconLink size={16} /> Sao chép liên kết
                 </button>
+                <button className="btn btn-sm btn-ghost" onClick={() => { closeMobilePanel(); setPublishing(activeSutta); }}>
+                  <IconBookOpen size={16} /> Công bố qua API
+                </button>
                 <h3 className="mobile-tools-section-title">Xuất file kèm chú thích</h3>
                 <div className="mobile-export-options">
                   <button className="btn btn-sm" onClick={() => { closeMobilePanel(); handleExportHtml(); }}>HTML</button>
@@ -833,11 +838,19 @@ function AppShell() {
                 <IconNotes size={14} />
                 <span>Văn bản (.txt)</span>
               </button>
+              <button className="tbar-menu-item" onClick={() => { setShowExportMenu(false); setPublishing(activeSutta); }}>
+                <IconBookOpen size={14} />
+                <span>Công bố qua API</span>
+              </button>
             </div>
           </>,
           document.body
         )}
 
+        {publishing && createPortal(
+          <PublishDialog sutta={publishing} onClose={() => setPublishing(null)} />,
+          document.body
+        )}
         {/* Content area */}
         {view === 'settings' ? (
           <Settings />
