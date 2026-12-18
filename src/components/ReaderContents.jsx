@@ -21,6 +21,19 @@ function readContents(area, body, paged) {
   return items;
 }
 
+function getTrail(items, current) {
+  if (current < 0 || !items[current]) return [];
+  const trail = [items[current]];
+  let depth = items[current].depth;
+  for (let i = current - 1; i >= 0 && depth > 0; i--) {
+    if (items[i].depth < depth) {
+      trail.unshift(items[i]);
+      depth = items[i].depth;
+    }
+  }
+  return trail;
+}
+
 export default function ReaderContents({ areaRef, paged, summary, editing, onJump }) {
   const nav = useRef(null);
   const [open, setOpen] = useState(false);
@@ -28,8 +41,8 @@ export default function ReaderContents({ areaRef, paged, summary, editing, onJum
   const [current, setCurrent] = useState(-1);
 
   useLayoutEffect(() => {
-    if (!open || editing) return;
     const area = areaRef.current;
+    if (!area || editing) return;
     let headings = [];
     let body;
     const track = () => {
@@ -60,16 +73,18 @@ export default function ReaderContents({ areaRef, paged, summary, editing, onJum
     resize.observe(area);
     changes.observe(area, { childList: true, subtree: true, characterData: true });
     area.addEventListener('scroll', track, true);
+    refresh();
     return () => {
       area.removeEventListener('scroll', track, true);
       resize.disconnect();
       changes.disconnect();
     };
-  }, [open, areaRef, editing, paged, summary]);
+  }, [areaRef, editing, paged, summary]);
 
   useLayoutEffect(() => {
+    if (!open) return;
     nav.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
-  }, [current, items]);
+  }, [open, current, items]);
 
   function jump(item) {
     onJump(item?.page ?? 1);
@@ -81,24 +96,46 @@ export default function ReaderContents({ areaRef, paged, summary, editing, onJum
     }
   }
 
+  const trail = getTrail(items, current);
+  const topLabel = summary ? 'Đầu bản giải thích' : 'Đầu bản kinh';
+
   return (
     <section className="reader-contents">
       <button className="contents-toggle" aria-expanded={open} aria-controls="reader-contents-list"
         onClick={() => setOpen(value => !value)}>
-        <IconChevronRight size={16} />
-        Mục lục
+        <span className="contents-toggle-label">
+          <IconChevronRight size={15} />
+          <span>Mục lục</span>
+        </span>
+        {!open && !editing && (
+          trail.length > 0 ? (
+            <span className="contents-current" title={trail.map(t => t.text).join(' › ')}>
+              {trail.length > 1 && (
+                <span className="contents-current-parent">
+                  {trail.slice(0, -1).map(t => t.text).join(' › ')}
+                  <span className="contents-current-sep" aria-hidden="true">›</span>
+                </span>
+              )}
+              <span className="contents-current-title">{trail.at(-1).text}</span>
+            </span>
+          ) : items.length > 0 ? (
+            <span className="contents-current contents-current-top">{topLabel}</span>
+          ) : null
+        )}
+        {open && !editing && items.length > 0 && (
+          <span className="contents-count">{items.length} mục</span>
+        )}
       </button>
       <div id="reader-contents-list" hidden={!open}>
         {editing ? <p>Chuyển sang chế độ xem để dùng mục lục của bản giải thích.</p> : (
           <nav ref={nav} aria-label={summary ? 'Bản giải thích' : 'Bản kinh'}>
-            <button aria-current={current === -1 ? 'location' : undefined} onClick={() => jump()}>
-              {summary ? 'Đầu bản giải thích' : 'Đầu bản kinh'}
+            <button className="contents-top" aria-current={current === -1 ? 'location' : undefined} onClick={() => jump()}>
+              <span className="contents-text">{topLabel}</span>
             </button>
             {items.map((item, i) => (
               <button key={i} aria-current={current === i ? 'location' : undefined}
                 className="contents-item" data-depth={item.depth}
                 style={{ '--depth': item.depth }} onClick={() => jump(item)}>
-                <span className="contents-level">Cấp {item.depth + 1}</span>
                 <span className="contents-text">{item.text}</span>
                 {paged && <span className="contents-page">Tr. {item.page}</span>}
               </button>

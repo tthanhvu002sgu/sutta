@@ -104,10 +104,11 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
       await command('GET', OWNER_KEY) === account.id;
   }
 
-  async function readLibrary(account, owner) {
+  async function readLibrary(account, owner, positionsOnly) {
     const key = libraryKey(account.id);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const current = await store.read(key, false) ||
+      const stored = positionsOnly ? await store.readForPositions(key) : await store.read(key, false);
+      const current = stored ||
         { revision: 0, library: emptyLibrary, legacyImported: false };
       if (!owner || current.legacyImported) return current;
       const backup = JSON.parse(await command('GET', BACKUP_KEY));
@@ -191,6 +192,8 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
         const upload = url.searchParams.get('upload');
         const part = url.searchParams.get('part');
         const paged = url.searchParams.get('paged') === '1';
+        const positionsOnly = req.method === 'PUT' && upload === null && part === null &&
+          url.searchParams.get('positions') === '1';
         if (upload !== null && !/^[a-f0-9-]{36}$/.test(upload)) throw new ApiError(400, 'Mã tải lên không hợp lệ.');
         if (part !== null && !/^\d{1,3}$/.test(part)) throw new ApiError(400, 'Phần thư viện không hợp lệ.');
         if (req.method === 'PUT' && upload && part !== null) {
@@ -207,7 +210,7 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
           }
           const path = record.batches?.[Number(part)];
           if (!path) throw new ApiError(404, 'Không tìm thấy phần thư viện.');
-          const batch = await store.read(path);
+          const batch = await store.readBatch(path);
           if (!batch) throw new Error('Library batch missing');
           return json(res, 200, batch.library);
         }
@@ -216,7 +219,7 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
         const owner = await isOwner(account, provingLegacy ? req.headers.authorization : undefined);
         const trustedLocal = Boolean(provingLegacy && owner && backupKey &&
           hasBearerKey(req.headers.authorization, backupKey));
-        let record = await readLibrary(account, owner);
+        let record = await readLibrary(account, owner, positionsOnly);
         if (req.method !== 'PUT' && !publishing) {
           if (record.batches && !paged) throw new ApiError(426, 'Tải lại Sutta để đọc thư viện đã được chia phần.');
           res.setHeader('ETag', `"${record.revision}"`);
@@ -224,7 +227,7 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
             res.statusCode = 304;
             return res.end();
           }
-          if (!record.library) record = await store.read(key);
+          if (!record.library) record = await store.readContents(record);
           return json(res, 200, {
             revision: record.revision, library: record.library, trustedLocal,
             ...(paged && record.batches ? { parts: record.batches.length } : {}),
@@ -234,6 +237,18 @@ export function createAccountApi(env, { verifyGoogle = googleAccount } = {}) {
         if (!ifMatch) throw new ApiError(428, 'Thiếu phiên bản thư viện.');
         if (ifMatch !== `"${record.revision}"`) throw new ApiError(412, 'Thư viện đã thay đổi trên thiết bị khác.');
         const payload = await readJson(req, MAX_LIBRARY_BYTES);
+        if (positionsOnly) {
+          const changes = payload?.positions;
+          if (!changes || typeof changes !== 'object' || Array.isArray(changes) ||
+              Object.values(changes).some(value => value !== null && !Number.isFinite(value))) {
+            throw new ApiError(400, 'Vị trí đọc không đúng định dạng.');
+          }
+          const revision = record.revision + 1;
+          if (!await store.savePositions(key, revision, changes, record)) {
+            throw new ApiError(412, 'Thư viện đã thay đổi trên thiết bị khác.');
+          }
+          return json(res, 200, { revision });
+        }
         const library = normalizeLibrary(payload);
         if (!library) throw new ApiError(400, 'Thư viện không đúng định dạng.');
         const next = { revision: record.revision + 1, legacyImported: record.legacyImported, library };

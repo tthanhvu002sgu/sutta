@@ -1,6 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatInlineMarkdownInHtml as inline, textToHtml } from '../src/utils/markdownHtml.js';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { remarkBreakTags } from '../src/utils/remarkBreakTags.js';
+
+test('reader and summary render escaped breaks in tables without changing code', () => {
+  const source = '| Pāli |\n| --- |\n| \\<br>(11) *Ahaṃ nu khosmi?*\\<br>(12) *No nu khosmi?*<br />`<br>` |';
+  const summary = renderToStaticMarkup(createElement(Markdown, {
+    remarkPlugins: [remarkGfm, remarkBreakTags],
+  }, source));
+  for (const html of [textToHtml(source), summary]) {
+    assert.equal(html.match(/<br\s*\/?>/g)?.length, 3, html);
+    assert.match(html, /<em>Ahaṃ nu khosmi\?<\/em><br\s*\/?>\s*\(12\)/);
+    assert.match(html, /<code>&lt;br&gt;<\/code>/);
+  }
+  assert.equal(inline('a&lt;br&gt;b'), 'a<br>b');
+});
 
 test('reader preserves math source over repeated formatting', () => {
   const tex = String.raw`$X_i \Longrightarrow Y_j$`;

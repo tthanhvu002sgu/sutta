@@ -98,6 +98,10 @@ src/
 
 ## 4. Các task đã làm
 
+### [2026-12-13] Ảnh dán trong Bản giải thích trên điện thoại
+
+Khi bài chỉ còn mã ảnh, trình đọc và trình sửa tìm ảnh cùng mã trong các bản cá nhân đã tải. Nếu vẫn thiếu ảnh, người dùng đã đăng nhập có thể bấm **Đồng bộ lại**. Đã kiểm tra trên Chrome giả lập điện thoại ở chế độ cuộn và lật trang với thư viện thử nghiệm.
+
 ### [2026-09-15] Tối ưu hóa hiệu năng toàn diện cho văn bản dài (8 Trụ cột) & Hardening `(EXE)`
 - **Mode / Type / Action / Lane:** EXE / PERF / EXECUTE / FLOW
 - **Tóm tắt:** Xóa bỏ triệt để hiện tượng giật, lag, đơ khi cuộn/lật trang và load chậm đối với các bản kinh văn bản dài (>10.000 – 50.000+ từ) qua 8 trụ cột tối ưu hóa kèm rà soát vá lỗi chuyên sâu.
@@ -172,7 +176,7 @@ If-Match: "1"
 
 Cloudflare Worker xác thực Google OpenID Connect và lưu phiên cùng thư viện cá nhân trong Upstash. Mỗi tài khoản thấy bài đã nhập, chỉnh sửa, chú giải, tóm tắt, ảnh nhúng, vị trí đọc và cài đặt đọc của mình khi mở cùng URL trên thiết bị khác. Thay đổi được đồng bộ tự động. Nếu hai thiết bị cùng sửa một bài hoặc một tùy chỉnh, có thể chọn phiên bản trong **Cài đặt → Dữ liệu & Đồng bộ**. Thư viện lớn được truyền theo nhóm bài kinh, tối đa 24 MiB cho mỗi lần gửi. Phiên bản mới xuất hiện trên các thiết bị sau khi máy chủ nhận đủ các nhóm. Các tệp podcast lưu trong trình duyệt đã tải tệp.
 
-Sau khi xác nhận tài khoản, ứng dụng mở thư viện từ IndexedDB và kiểm tra phiên bản ở nền bằng ETag. Khi máy chủ trả HTTP 304, ứng dụng giữ nguyên bản trên máy. Tab mới có thể dùng lại bản đã đồng bộ của cùng tài khoản. Bản nháp chưa gửi vẫn thuộc tab đang chỉnh sửa. Khi chưa có bản lưu, cần xác minh khóa sao lưu cũ hoặc mở liên kết tới bài chưa có trên máy, ứng dụng chờ máy chủ phản hồi. Khi mở bài đã có sẵn trong thư viện, danh mục công khai cập nhật ở nền.
+Khi chỉ đổi vị trí đọc, trình duyệt gửi các vị trí đã đổi trong một yêu cầu riêng. Upstash lưu vị trí đọc và phiên bản đồng bộ ở một khóa riêng. Lần lưu toàn bộ thư viện tiếp theo hợp nhất vị trí đọc vào bản mới và xóa khóa riêng trong cùng thao tác. Sau khi xác nhận tài khoản, ứng dụng mở thư viện từ IndexedDB và kiểm tra phiên bản ở nền bằng ETag. Khi máy chủ trả HTTP 304, ứng dụng giữ nguyên bản trên máy. Tab mới có thể dùng lại bản đã đồng bộ của cùng tài khoản. Bản nháp chưa gửi vẫn thuộc tab đang chỉnh sửa. Khi chưa có bản lưu, cần xác minh khóa sao lưu cũ hoặc mở liên kết tới bài chưa có trên máy, ứng dụng chờ máy chủ phản hồi. Khi mở bài đã có sẵn trong thư viện, danh mục công khai cập nhật ở nền.
 
 ### Bật trên Cloudflare
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createAccountApi } from '../server/accountApi.js';
@@ -10,10 +11,11 @@ const owner = { id: 'google-owner', email: 'owner@example.com' };
 const other = { id: 'google-other', email: 'other@example.com' };
 const doc = (id, title = id) => ({ id, title, annotations: { a: { word: 'a', note: title } } });
 
-function mockRedis(fixture) {
+function mockRedis(fixture, observe) {
   const contents = new Map([[BACKUP_KEY, JSON.stringify(fixture)]]);
   return ({ body }) => {
     const [name, key, ...args] = JSON.parse(body);
+    observe?.({ name, key, args, bytes: Buffer.byteLength(body) });
     let result;
     if (name === 'SET') {
       const [value, mode] = args;
@@ -29,12 +31,16 @@ function mockRedis(fixture) {
     } else if (name === 'DEL') {
       result = Number(contents.delete(key));
     } else if (name === 'EVAL') {
-      const [count, redisKey] = args;
-      const [revision, value, , newCount] = args.slice(1 + count);
-      const current = JSON.parse(contents.get(redisKey) || 'null');
+      const [count, redisKey, positionsKey] = args;
+      const [revision, value, ttl, newCount] = args.slice(1 + count);
+      const current = JSON.parse(contents.get(positionsKey) || contents.get(redisKey) || 'null');
       result = Number((current?.revision || 0) === revision);
-      if (result && args.slice(2, 2 + newCount).some(chunk => !contents.has(chunk))) result = -1;
-      if (result === 1) contents.set(redisKey, value);
+      if (result && args.slice(3, 3 + newCount).some(chunk => !contents.has(chunk))) result = -1;
+      if (result === 1 && ttl === undefined) contents.set(positionsKey, value);
+      else if (result === 1) {
+        contents.set(redisKey, value);
+        contents.delete(positionsKey);
+      }
     } else {
       throw new Error('Unexpected Redis command: ' + name);
     }
@@ -42,10 +48,10 @@ function mockRedis(fixture) {
   };
 }
 
-async function withApi(context, ownerEmail = owner.email) {
+async function withApi(context, ownerEmail = owner.email, observeRedis) {
   const originalFetch = globalThis.fetch;
   const legacy = [{ ...doc('original'), scrollPosition: 519 }];
-  const redis = mockRedis(legacy);
+  const redis = mockRedis(legacy, observeRedis);
   globalThis.fetch = (url, options) => url === 'https://redis.example'
     ? Promise.resolve(redis(options)) : originalFetch(url, options);
   const server = createServer(createAccountApi({
@@ -85,6 +91,93 @@ async function withApi(context, ownerEmail = owner.email) {
     globalThis.fetch = originalFetch;
   }
 }
+
+const updatePositions = (request, headers, revision, positions) => request('/api/me/library?positions=1', {
+  method: 'PUT',
+  headers: { ...headers, 'Content-Type': 'application/json', 'If-Match': `"${revision}"` },
+  body: JSON.stringify({ positions }),
+});
+
+test('Redis position-only updates leave a 4 MiB inline snapshot untouched', async () => {
+  const commands = [];
+  const libraryKey = 'sutta:user-library:v1:' + createHash('sha256').update(other.id).digest('base64url');
+  let capture = false;
+  await withApi(async (request, signIn) => {
+    const first = await signIn(other);
+    const second = await signIn(other);
+    const path = '/api/me/library';
+    const document = { ...doc('large'), htmlContent: 'x'.repeat(4 * 1024 ** 2) };
+    const save = (revision, library) => request(path, {
+      method: 'PUT', headers: { ...first, 'Content-Type': 'application/json', 'If-Match': `"${revision}"` },
+      body: JSON.stringify(library),
+    });
+    assert.equal((await save(0, { ...emptyLibrary, documents: [document], positions: { existing: 7 } })).status, 200);
+    capture = true;
+    assert.equal((await updatePositions(request, first, 1, { large: 123 })).status, 200);
+    assert.ok(commands.reduce((total, command) => total + command.bytes, 0) < 4096,
+      'position update must not send document content to Redis');
+    commands.length = 0;
+    assert.equal((await updatePositions(request, second, 2, { existing: null })).status, 200);
+    assert.ok(commands.every(command => command.bytes < 4096 && !command.readKeys.includes(libraryKey)),
+      'subsequent updates should neither fetch nor send the inline snapshot');
+    capture = false;
+    const received = await (await request(path, { headers: second })).json();
+    assert.equal(received.revision, 3);
+    assert.deepEqual(received.library.positions, { large: 123 });
+    assert.deepEqual(received.library.documents, [document]);
+    assert.equal((await save(2, emptyLibrary)).status, 412);
+    assert.equal((await save(3, { ...emptyLibrary, positions: { replacement: 55 } })).status, 200);
+    assert.equal((await request(path, { headers: { ...second, 'If-None-Match': '"4"' } })).status, 304);
+    const replaced = await (await request(path, { headers: second })).json();
+    assert.equal(replaced.revision, 4);
+    assert.deepEqual(replaced.library, { ...emptyLibrary, positions: { replacement: 55 } });
+    const [positionResult, contentResult] = await Promise.all([
+      updatePositions(request, second, 4, { sample: 80 }),
+      save(4, { ...emptyLibrary, documents: [doc('new')] }),
+    ]);
+    assert.deepEqual([positionResult.status, contentResult.status].sort(), [200, 412]);
+    const latest = await (await request(path, { headers: first })).json();
+    assert.equal(latest.revision, 5);
+    assert.deepEqual(latest.library, positionResult.ok
+      ? { ...emptyLibrary, positions: { replacement: 55, sample: 80 } }
+      : { ...emptyLibrary, documents: [doc('new')] });
+  }, owner.email, ({ name, key, args, bytes }) => {
+    if (!capture) return;
+    const readKeys = name === 'MGET' ? [key, ...args] : name === 'GET' ? [key] : [];
+    commands.push({ bytes, readKeys });
+  });
+});
+
+test('an account can save public reading positions before uploading any personal documents', async () => {
+  await withApi(async (request, signIn) => {
+    const headers = await signIn(other);
+    assert.equal((await updatePositions(request, headers, 0, { sample: 42 })).status, 200);
+    const received = await (await request('/api/me/library', { headers })).json();
+    assert.equal(received.revision, 1);
+    assert.deepEqual(received.library, { ...emptyLibrary, positions: { sample: 42 } });
+  });
+});
+
+test('position updates preserve inline documents and share the full-library revision', async () => {
+  await withApi(async (request, signIn) => {
+    const first = await signIn(owner);
+    const second = await signIn(owner);
+    const updated = await updatePositions(request, first, 1, { original: null, sample: 123 });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(await updated.json(), { revision: 2 });
+    assert.equal((await updatePositions(request, second, 1, { sample: 456 })).status, 412);
+    assert.equal((await updatePositions(request, second, 2, { sample: '456' })).status, 400);
+    const received = await (await request('/api/me/library', { headers: second })).json();
+    assert.equal(received.revision, 2);
+    assert.deepEqual(received.library.positions, { sample: 123 });
+    assert.equal(received.library.documents[0].id, 'original');
+    const concurrent = await Promise.all([
+      updatePositions(request, first, 2, { sample: 234 }),
+      updatePositions(request, second, 2, { sample: 345 }),
+    ]);
+    assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 412]);
+  });
+});
 
 test('owner receives the old library once and each Google session sees only its own data', async () => {
   await withApi(async (request, signIn) => {
@@ -165,8 +258,12 @@ test('a library larger than Redis request limits syncs on a second device and ca
     assert.equal(saved.status, 200);
     const received = await (await request('/api/me/library', { headers: second })).json();
     assert.equal(received.library.documents[0].summaryContent, summaryContent);
-    assert.equal((await write(second, 0, [doc('stale')])).status, 412);
-    assert.equal((await write(second, 1, [doc('small')])).status, 200);
+    assert.equal((await updatePositions(request, second, 1, { large: 123 })).status, 200);
+    const positioned = await (await request('/api/me/library', { headers: first })).json();
+    assert.deepEqual(positioned.library.positions, { large: 123 });
+    assert.equal(positioned.library.documents[0].summaryContent, summaryContent);
+    assert.equal((await write(second, 1, [doc('stale')])).status, 412);
+    assert.equal((await write(second, 2, [doc('small')])).status, 200);
     const shrunk = await (await request('/api/me/library', { headers: first })).json();
     assert.equal(shrunk.library.documents[0].id, 'small');
   });
@@ -197,16 +294,18 @@ test('a library over 24 MiB publishes only after every batch is stored', async (
     assert.equal((await stagePart(1)).status, 200);
     assert.equal((await stagePart(2)).status, 200);
     assert.equal((await publish()).status, 200);
+    assert.equal((await updatePositions(request, first, 1, { c: 123 })).status, 200);
     const manifest = await (await request(path + '?paged=1', { headers: second })).json();
-    assert.equal(manifest.revision, 1);
+    assert.equal(manifest.revision, 2);
     assert.equal(manifest.parts, 3);
+    assert.deepEqual(manifest.library.positions, { c: 123 });
     assert.equal((await request(path, { headers: second })).status, 426);
     for (let part = 0; part < manifest.parts; part += 1) {
-      const received = await (await request(path + '?revision=1&part=' + part, { headers: second })).json();
+      const received = await (await request(path + '?revision=2&part=' + part, { headers: second })).json();
       assert.deepEqual(received.documents, [docs[part]]);
     }
     assert.equal((await request(path + '?paged=1', {
-      headers: { ...second, 'If-None-Match': '"1"' },
+      headers: { ...second, 'If-None-Match': '"2"' },
     })).status, 304);
   });
 });

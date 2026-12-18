@@ -7,7 +7,7 @@ import { useMermaidReader } from '../utils/mermaidReader';
 import { useMathReader } from '../utils/mathReader';
 import { migrateSuttaToHtml, readerHtml } from '../utils/readerHtml';
 import { createTextIndex, locatePassage } from '../utils/passages';
-import { insertSummaryImages, isSummaryImageSource, readSummaryImage } from '../utils/summaryImages';
+import { insertSummaryImages, isSummaryImageSource, readSummaryImage, resolveSummaryImages } from '../utils/summaryImages';
 import { SavePassage } from './PassageLibrary';
 import PodcastPlayer from './PodcastPlayer';
 import ReaderContents from './ReaderContents';
@@ -745,7 +745,9 @@ function ReadingProgressBar({ targetRef, isPagedMode, currentPage, totalPages, s
 
 export default function SuttaReader({ locked = true, sutta, passageTarget, finishJump, isMobile, onOpenAnnotation }) {
   const { showToast, annotationMode, updateSutta, savePosition, settings, removeAnnotation, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, copyShareUrl } = useApp();
-  const { account, browserPrefix } = useApp();
+  const { account, browserPrefix, suttas } = useApp();
+  const summaryImages = useMemo(() => showSummary ? resolveSummaryImages(sutta, suttas) : undefined,
+    [showSummary, sutta, suttas]);
   const audioCacheKey = account ? `sutta-account-audio:${account.id}:${sutta.id}` : `${browserPrefix}audio-${sutta.id}`;
   const [tooltip, setTooltip] = useState(null);
   const [popup, setPopup] = useState(null);
@@ -1452,7 +1454,7 @@ export default function SuttaReader({ locked = true, sutta, passageTarget, finis
         <SummaryBoundary key={sutta.id}>
           <SummaryEditor
             value={localSummary}
-            images={sutta.summaryImages}
+            images={summaryImages}
             onChange={handleSummaryChange}
             onBlur={handleSummaryBlur}
             onDetachedPaste={handleDetachedSummaryPaste}
@@ -1463,7 +1465,7 @@ export default function SuttaReader({ locked = true, sutta, passageTarget, finis
         <div className="markdown-body" style={{ fontSize: 'var(--font-size)', fontFamily: 'var(--font-family)', lineHeight: 1.6 }}>
           {sutta.summaryContent ? (
             <SummaryBoundary key={sutta.id}>
-              <MarkdownSummary content={sutta.summaryContent} images={sutta.summaryImages} onAttach={locked ? undefined : handleAttachSummaryImage}
+              <MarkdownSummary content={sutta.summaryContent} images={summaryImages} onAttach={locked ? undefined : handleAttachSummaryImage}
                 onLayout={calculatePagination} />
             </SummaryBoundary>
           ) : (

@@ -2,23 +2,25 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
+import { remarkBreakTags } from '../utils/remarkBreakTags';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { useMermaidReader } from '../utils/mermaidReader';
 import { useMathReader } from '../utils/mathReader';
 import { mathChain } from '../utils/mathChain';
 import { getSummaryImageSource, isSummaryImageSource } from '../utils/summaryImages';
+import { useApp } from '../context/AppContext';
 
-// remark-math treats $...$ on a single line as inline math.
+// remark-math treats $$...$$ on a single line as inline math.
 function remarkChains() {
   return (tree, file) => {
     function visit(node) {
       if ((node.type === 'math' || node.type === 'inlineMath') && mathChain(node.value)
-        && (node.type === 'math' || String(file).startsWith('$', node.position.start.offset))) {
+        && (node.type === 'math' || String(file).startsWith('$$', node.position.start.offset))) {
         node.data = {
           hName: 'span',
           hProperties: { className: ['sutta-math', 'display'] },
-          hChildren: [{ type: 'text', value: '$' + node.value + '$' }],
+          hChildren: [{ type: 'text', value: '$$' + node.value + '$$' }],
         };
       }
       node.children?.forEach(visit);
@@ -36,7 +38,27 @@ const summaryBlocks = {
   },
 };
 
+function BlobPreview({ source, alt, title, fallback }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let disposed = false;
+    let objectUrl;
+    fetch(source).then(response => response.blob()).then(blob => {
+      if (disposed) return;
+      objectUrl = URL.createObjectURL(blob);
+      setSrc(objectUrl);
+    }).catch(() => { if (!disposed) setSrc(''); });
+    return () => {
+      disposed = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [source]);
+  if (src === null) return alt || null;
+  return src ? <img src={src} alt={alt} title={title} onError={() => setSrc('')} /> : fallback;
+}
+
 function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
+  const { account, syncLibrary, cloudStatus } = useApp();
   const fileInput = useRef(null);
   const [failedSource, setFailedSource] = useState(null);
   const localOnly = /^(?:sutta-image:|file:|blob:|[a-z]:(?:[\\/]|%5c)|%5c%5c)/i.test(url);
@@ -48,11 +70,16 @@ function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
   if (source && failedSource !== source) {
     return <img src={source} alt={alt} title={title} onError={() => setFailedSource(source)} />;
   }
-  if (!canAttach) return alt || null;
-
-  return (
+  const missing = !source && url.startsWith('sutta-image:');
+  const fallback = !canAttach ? alt || null : (
     <span>
       {alt || 'Ảnh trong Markdown'}{' '}
+      {missing && account && (
+        <button type="button" className="btn btn-sm" disabled={['checking', 'saving'].includes(cloudStatus)}
+          onClick={event => { event.preventDefault(); void syncLibrary(); }}>
+          Đồng bộ lại
+        </button>
+      )}
       <button type="button" className="btn btn-sm" onClick={event => {
         event.preventDefault();
         fileInput.current.click();
@@ -66,6 +93,10 @@ function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
       }} />
     </span>
   );
+  // Retry embedded images through a short URL if the browser rejected the data URL.
+  return isSummaryImageSource(source)
+    ? <BlobPreview source={source} alt={alt} title={title} fallback={fallback} />
+    : fallback;
 }
 
 function summaryUrlTransform(url, attribute, node) {
@@ -85,5 +116,5 @@ export default memo(function MarkdownSummary({ content, images, onAttach, onLayo
     img: ({ src = '', alt, title }) => <SummaryPreviewImage url={src} alt={alt} title={title} images={images} onAttach={onAttach} />,
   }), [images, onAttach]);
 
-  return <div ref={ref}><ReactMarkdown components={components} urlTransform={summaryUrlTransform} remarkPlugins={[remarkMath, remarkGfm, remarkChains]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
+  return <div ref={ref}><ReactMarkdown components={components} urlTransform={summaryUrlTransform} remarkPlugins={[remarkMath, remarkGfm, remarkBreakTags, remarkChains]} rehypePlugins={[rehypeKatex]}>{content}</ReactMarkdown></div>;
 });

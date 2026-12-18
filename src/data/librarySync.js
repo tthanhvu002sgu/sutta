@@ -32,6 +32,14 @@ function cacheKey(account) {
   return `sutta-cloud:${account.id}:${tab}`;
 }
 
+function changedPositions(previous, next) {
+  return Object.fromEntries(
+    [...new Set([...Object.keys(previous), ...Object.keys(next)])]
+      .filter(id => !Object.hasOwn(previous, id) || !Object.hasOwn(next, id) || previous[id] !== next[id])
+      .map(id => [id, Object.hasOwn(next, id) ? next[id] : null])
+  );
+}
+
 export function createLibrarySync({ account, prepare, onLibrary, onStatus, checkSession }) {
   const key = cacheKey(account);
   const latestKey = 'sutta-latest-tab:' + account.id;
@@ -112,6 +120,14 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
 
   async function saveRemote(library, revision) {
     const headers = { 'If-Match': `"${revision}"` };
+    const previous = record.library;
+    if (sameLibrary(previous.documents, library.documents) &&
+        sameLibrary(previous.hiddenIds, library.hiddenIds) &&
+        sameLibrary(previous.preferences, library.preferences)) {
+      transfer = null;
+      const positions = changedPositions(previous.positions, library.positions);
+      return accountRequest(PATH + '?positions=1', { account, method: 'PUT', headers, body: { positions } });
+    }
     if (transfer?.library !== library) {
       transfer = { library, batches: separateDocuments(library.documents), token: crypto.randomUUID(), uploaded: 0 };
     }

@@ -28,7 +28,7 @@ export function formatInlineMarkdownInHtml(html) {
   if (!html) return '';
 
   // Fast exit when there are no inline markdown trigger characters
-  if (!/[$*_~`[\]\\]/.test(html)) {
+  if (!/[$*_~`[\]\\]|&lt;br\s*\/?&gt;/i.test(html)) {
     return html;
   }
 
@@ -48,6 +48,7 @@ export function formatInlineMarkdownInHtml(html) {
     if (body.includes('\uE000') || !body.trim()) return full;
     return stash('<span class="sutta-math display">$$' + body.replace(/<br\s*\/?>/gi, ' ').trim() + '$$</span>');
   });
+  work = work.replace(/\\<br\s*\/?>/gi, '<br>');
   work = work.replace(/<[^>]+>/g, stash);
   work = work.replace(/`([^`\n]+)`/g, (_, code) => stash('<code>' + code + '</code>'));
   work = work.replace(/(?<![\\$])(\${1,2})(?![\s$])([^$<\n]+?)(?<![\s\\])\1(?![$\d])/g,
@@ -57,7 +58,9 @@ export function formatInlineMarkdownInHtml(html) {
       return stash('<span class="' + cls + '">' + full + '</span>');
     });
 
-  // 3. Protect escaped markdown punctuation (\*, \_, \`, \~, \[, \], \\)
+  work = work.replace(/\\?&lt;br\s*\/?&gt;/gi, '<br>');
+
+  // Protect escaped markdown punctuation
   work = work.replace(/\\([*_~`[\]\\>#-])/g, (_, ch) => stash(ch));
 
   // 5. Links: [label](url)
@@ -393,6 +396,13 @@ export function renderMarkdownInHtml(html) {
 
     // Already structured blocks: preserve structure, format inline markdown in non-code children
     if (tag === 'PRE' || tag === 'HR' || tag === 'TABLE') {
+      if (tag === 'TABLE') {
+        for (const cell of node.querySelectorAll('th, td')) {
+          if (/&lt;br\s*\/?&gt;|\\<br\s*\/?>/i.test(cell.innerHTML)) {
+            cell.innerHTML = formatInlineMarkdownInHtml(cell.innerHTML);
+          }
+        }
+      }
       if (tag === 'PRE' && node.querySelector('code.language-mermaid')) {
         out.push(`<div class="sutta-mermaid">${node.outerHTML}</div>`);
       } else {
