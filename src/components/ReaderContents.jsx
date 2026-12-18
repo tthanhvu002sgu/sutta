@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconChevronRight } from './Icons';
 
 function readContents(area, body, paged) {
@@ -40,7 +40,7 @@ export default function ReaderContents({ areaRef, paged, summary, editing, onJum
   const [items, setItems] = useState([]);
   const [current, setCurrent] = useState(-1);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const area = areaRef.current;
     if (!area || editing) return;
     let headings = [];
