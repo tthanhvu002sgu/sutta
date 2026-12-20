@@ -320,6 +320,14 @@ export function textToHtml(text, { enableMarkdown = true } = {}) {
   return out.join('') || '<p class="sutta-paragraph"><br/></p>';
 }
 
+// Rich-text editors can store several source lines in a single block.
+export function codeBlockText(node) {
+  if (!node.querySelector?.('br')) return node.textContent || '';
+  const copy = node.cloneNode(true);
+  copy.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+  return copy.textContent;
+}
+
 /**
  * Transform an existing HTML string (such as sutta.htmlContent already stored in IndexedDB)
  * so any raw Markdown blocks or inline syntax render cleanly, while preserving:
@@ -441,21 +449,25 @@ export function renderMarkdownInHtml(html) {
       continue;
     }
 
-    // Fenced code block across consecutive simple blocks
+    // A fence may share a paragraph with the diagram and its closing fence.
     if (text.startsWith('```')) {
       const codeLines = [];
-      i++;
-      while (i < nodes.length) {
-        const cur = nodes[i];
-        const curText = (cur.textContent || '').trim();
-        if (curText.startsWith('```')) {
-          i++;
+      let lines = codeBlockText(nodes[i++]).split(/\r?\n/);
+      const fence = lines.shift().trim();
+      let rest = '';
+      while (true) {
+        const end = lines.findIndex(line => line.trimStart().startsWith('```'));
+        if (end !== -1) {
+          codeLines.push(...lines.slice(0, end));
+          rest = lines.slice(end + 1).join('\n');
           break;
         }
-        codeLines.push(cur.textContent || '');
-        i++;
+        codeLines.push(...lines);
+        if (i === nodes.length) break;
+        lines = codeBlockText(nodes[i++]).split(/\r?\n/);
       }
-      out.push(fencedBlock(text, codeLines));
+      out.push(fencedBlock(fence, codeLines));
+      if (rest.trim()) out.push(textToHtml(rest));
       continue;
     }
 

@@ -554,7 +554,7 @@ export function AppProvider({ children, auth }) {
         ? { ...asLocalSutta(sutta), ...changes }
         : sutta;
     }));
-  }, [setSuttas]);
+  }, [account, setSuttas]);
 
   const addAnnotation = useCallback((suttaId, tokenKey, word, note, extraProps = {}) => {
     setSuttas(prev => prev.map(s => {
@@ -564,7 +564,7 @@ export function AppProvider({ children, auth }) {
         annotations: { ...s.annotations, [tokenKey]: { word, note, ...extraProps } }
       };
     }));
-  }, [account, setSuttas]);
+  }, [setSuttas]);
 
   const removeAnnotation = useCallback((suttaId, tokenKey) => {
     setSuttas(prev => prev.map(s => {

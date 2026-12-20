@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { useEffect } from 'react';
+import { codeBlockText } from './markdownHtml.js';
 
 let library;
 let diagramId = 0;
@@ -152,9 +153,15 @@ export function useMermaidReader(ref, enabled = true) {
         if (!current()) return;
         const line = error?.message?.match(/\b(?:parse|lexical) error on line (\d+)/i)?.[1];
         const message = document.createElement('small');
-        message.textContent = line
-          ? `Không thể hiển thị sơ đồ Mermaid. Kiểm tra cú pháp quanh dòng ${line}.`
-          : 'Không thể hiển thị sơ đồ Mermaid.';
+        if (line) {
+          message.textContent = `Không thể hiển thị sơ đồ Mermaid. Kiểm tra cú pháp quanh dòng ${line}.`;
+        } else if (error?.name === 'UnknownDiagramError' || error?.message?.includes('No diagram type detected')) {
+          message.textContent = 'Không nhận ra loại sơ đồ Mermaid. Kiểm tra dòng đầu tiên, ví dụ “flowchart TD”.';
+        } else if (/dynamically imported module|module script|loading chunk/i.test(error?.message)) {
+          message.textContent = 'Không tải được thư viện Mermaid. Kiểm tra kết nối mạng và tải lại trang.';
+        } else {
+          message.textContent = `Không thể hiển thị sơ đồ Mermaid. ${error?.message?.split('\n')[0] || ''}`.trim();
+        }
         shadow.replaceChildren(message, document.createElement('slot'));
       }
     }
@@ -162,9 +169,11 @@ export function useMermaidReader(ref, enabled = true) {
     function refresh() {
       const fontFamily = getComputedStyle(root).fontFamily;
       for (const host of root.querySelectorAll('div.sutta-mermaid')) {
-        const source = host.querySelector('pre > code[class~="language-mermaid" i]')?.textContent;
+        const code = host.querySelector('pre > code[class~="language-mermaid" i]');
+        if (!code) continue;
+        const source = codeBlockText(code);
         const previous = previews.get(host);
-        if (source !== undefined && (previous?.source !== source || previous.fontFamily !== fontFamily)) {
+        if (previous?.source !== source || previous.fontFamily !== fontFamily) {
           const preview = { source, fontFamily };
           previews.set(host, preview);
           draw(host, preview);
