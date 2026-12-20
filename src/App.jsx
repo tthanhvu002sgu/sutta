@@ -40,9 +40,9 @@ import { compactReaderQuery } from './utils/readerDefaults';
 function AppShell() {
   const { setActiveSuttaId, setView, activeSutta, view, settings, updateSetting, showSummary, setShowSummary, autoScroll, setAutoScroll, autoScrollSpeed, setAutoScrollSpeed, isDeepMode, setIsDeepMode, showRightSidebar, setShowRightSidebar, copyShareUrl, toastMessage, removeAnnotation, updateSutta } = useApp();
   const { account, authEnabled, authNotice, signIn } = useApp();
-  const [unlockedId, setUnlockedId] = useState(null);
-  const readerLocked = !activeSutta || unlockedId !== activeSutta.id;
-  if (unlockedId !== null && readerLocked) setUnlockedId(null);
+  const [lockedId, setLockedId] = useState(null);
+  const readerLocked = !!activeSutta && lockedId === activeSutta.id;
+  if (lockedId !== null && !readerLocked) setLockedId(null);
   const [libraryMode, setLibraryMode] = useState(null);
   const [passageTarget, setPassageTarget] = useState(null);
   const finishJump = useCallback(() => setPassageTarget(null), []);
@@ -160,7 +160,7 @@ function AppShell() {
     if (!readerLocked && document.activeElement?.closest('.reader-container')) {
       document.activeElement.blur();
     }
-    setUnlockedId(readerLocked ? readerId : null);
+    setLockedId(readerLocked ? null : readerId);
   }, [readerId, readerLocked]);
 
   useEffect(() => {
