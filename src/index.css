@@ -1145,11 +1145,35 @@ html, body, #root {
 }
 
 .summary-editor {
+  display: flex;
+  flex-direction: column;
   height: 400px;
   min-height: 160px;
   overflow: hidden;
   resize: vertical;
   font-size: var(--font-size);
+}
+
+.summary-unused-images {
+  max-height: 45%;
+  overflow: auto;
+  padding: 6px 16px;
+  font: var(--text-sm) var(--ui-font);
+}
+
+.summary-unused-images summary {
+  cursor: pointer;
+}
+
+.summary-unused-images img {
+  width: 72px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.summary-editor-host {
+  flex: 1;
+  min-height: 0;
 }
 
 .summary-editor .cm-editor {
@@ -1196,6 +1220,16 @@ html, body, #root {
   max-width: 100%;
   height: auto;
   vertical-align: middle;
+}
+
+.summary-image-error {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-family: var(--ui-font);
+  font-size: var(--text-sm);
 }
 
 .full-editor h1,

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Annotation, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { getSummaryImageSource, insertSummaryImages, readSummaryImage } from '../utils/summaryImages';
+import { getSummaryImageSource, insertSummaryImages, readSummaryImage, unusedPastedImages } from '../utils/summaryImages';
 
 const emptyImages = {};
 const addImages = StateEffect.define();
@@ -69,6 +69,20 @@ const attachments = StateField.define({
   ],
 });
 
+function insertImages(view, location, images) {
+  const doc = view.state.doc.toString();
+  const insert = insertSummaryImages(doc, location, images);
+  const leadingBreaks = doc.slice(location.to).match(/^\n{0,2}/)[0].length;
+  const selection = view.state.selection.main;
+  const atPaste = selection.from === location.from && selection.to === location.to;
+  view.dispatch({
+    changes: { ...location, insert },
+    ...(atPaste ? { selection: { anchor: location.from + insert.length + leadingBreaks }, scrollIntoView: true } : {}),
+    effects: addImages.of(images),
+    userEvent: 'input.paste',
+  });
+}
+
 export default function SummaryEditor({ value, images = emptyImages, onChange, onBlur, onDetachedPaste, onPasteError }) {
   const hostRef = useRef(null);
   const viewRef = useRef(null);
@@ -93,23 +107,11 @@ export default function SummaryEditor({ value, images = emptyImages, onChange, o
         ]));
         pendingPastes.delete(location);
         const images = Object.fromEntries(entries);
-        const doc = view.state.doc.toString();
-
         if (viewRef.current !== view) {
-          propsRef.current.onDetachedPaste(doc, location, images);
+          propsRef.current.onDetachedPaste(view.state.doc.toString(), location, images);
           return;
         }
-
-        const insert = insertSummaryImages(doc, location, images);
-        const leadingBreaks = doc.slice(location.to).match(/^\n{0,2}/)[0].length;
-        const selection = view.state.selection.main;
-        const atPaste = selection.from === location.from && selection.to === location.to;
-        view.dispatch({
-          changes: { ...location, insert },
-          ...(atPaste ? { selection: { anchor: location.from + insert.length + leadingBreaks }, scrollIntoView: true } : {}),
-          effects: addImages.of(images),
-          userEvent: 'input.paste',
-        });
+        insertImages(view, location, images);
       } catch {
         propsRef.current.onPasteError();
       } finally {
@@ -174,5 +176,24 @@ export default function SummaryEditor({ value, images = emptyImages, onChange, o
     });
   }, [value, images]);
 
-  return <div ref={hostRef} className="summary-editor" />;
+  const unused = unusedPastedImages(value, images);
+  return <div className="summary-editor">
+    {unused.length > 0 && (
+      <details className="summary-unused-images">
+        <summary>Ảnh chưa chèn ({unused.length})</summary>
+        {unused.map((url, index) => (
+          <button key={url} type="button" className="btn btn-sm" onClick={() => {
+            const view = viewRef.current;
+            const pos = view.state.selection.main.to;
+            insertImages(view, { from: pos, to: pos }, { [url]: images[url] });
+            view.focus();
+          }}>
+            <img src={images[url]} loading="lazy" alt={`Ảnh ${index + 1}`} />
+            Chèn lại
+          </button>
+        ))}
+      </details>
+    )}
+    <div className="summary-editor-host" ref={hostRef} />
+  </div>;
 }

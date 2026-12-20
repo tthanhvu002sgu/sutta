@@ -1,6 +1,7 @@
 import { get, setMany } from 'idb-keyval';
 import { accountRequest } from './accountApi.js';
 import { emptyLibrary, importLibrary, mergeLibraryChanges, sameLibrary } from './personalLibrary.js';
+import { hasNewSummaryImages } from '../utils/summaryImages.js';
 
 const PATH = '/api/me/library';
 const TARGET_BATCH_BYTES = 3 * 1024 ** 2;
@@ -169,10 +170,13 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
 
   function change(next) {
     if (stopped || !record || sameLibrary(draft, next)) return;
+    const attached = hasNewSummaryImages(draft.documents, next.documents);
     draft = next;
     void cache();
     report(remoteConflict ? 'conflict' : 'pending');
-    schedule();
+    // A newly opened tab can only reuse the last confirmed revision.
+    if (attached) void sync(false);
+    else schedule();
   }
 
   async function sync(pull = true) {

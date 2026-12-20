@@ -48,6 +48,28 @@ test('cached library opens before network and 304 keeps the snapshot', async t =
   assert.deepEqual(updates, []);
 });
 
+test('paste sends the Markdown and image together immediately and a new tab can reopen them', async t => {
+  const { sync, requests, create } = setup(t);
+  const image = 'sutta-image:cb966179-5ad7-4f1a-880d-2fd864e37e67';
+  const edited = { ...library.documents[0], summaryContent: '![Ảnh dán](' + image + ')',
+    summaryImages: { [image]: 'data:image/png;base64,AAAA' } };
+  const next = { ...library, documents: [edited] };
+  globalThis.fetch.mock.mockImplementation(async (path, options) => {
+    requests.push({ path, ...options });
+    return options.method === 'GET' ? new Response(null, { status: 304 }) : Response.json({ revision: 8 });
+  });
+  await sync.open({});
+  await sync.start();
+  sync.change(next);
+  assert.equal(requests[1].method, 'PUT');
+  assert.deepEqual(JSON.parse(requests[1].body), next);
+  await sync.sync();
+  globalThis.sessionStorage.getItem = () => 'next-tab';
+  assert.deepEqual(await create().open({}), next);
+  sync.change({ ...next, documents: [{ ...edited, title: 'New title' }] });
+  assert.equal(requests.length, 2);
+});
+
 test('background refresh preserves edits made while checking remote changes', async t => {
   const { sync, response, updates, statuses } = setup(t);
   await sync.open({});

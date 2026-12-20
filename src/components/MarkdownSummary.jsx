@@ -63,7 +63,8 @@ function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
   const [failedSource, setFailedSource] = useState(null);
   const localOnly = /^(?:sutta-image:|file:|blob:|[a-z]:(?:[\\/]|%5c)|%5c%5c)/i.test(url);
   const relative = Boolean(url) && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url);
-  const canAttach = onAttach && (localOnly || relative);
+  const remote = /^(?:https?:)?\/\//i.test(url);
+  const canAttach = onAttach && (localOnly || relative || remote);
   const source = getSummaryImageSource(images, url) || (isSummaryImageSource(url) ? url : '')
     || (localOnly ? '' : defaultUrlTransform(url));
 
@@ -71,26 +72,36 @@ function SummaryPreviewImage({ url, alt, title, images, onAttach }) {
     return <img src={source} alt={alt} title={title} onError={() => setFailedSource(source)} />;
   }
   const missing = !source && url.startsWith('sutta-image:');
-  const fallback = !canAttach ? alt || null : (
-    <span>
-      {alt || 'Ảnh trong Markdown'}{' '}
+  const fallback = (
+    <span className="summary-image-error">
+      <span>{missing ? 'Thiếu tệp ảnh' : 'Không tải được ảnh'}{alt && ` “${alt}”`}.</span>
+      {source && (
+        <button type="button" className="btn btn-sm" onClick={event => {
+          event.preventDefault();
+          setFailedSource(null);
+        }}>
+          Thử lại
+        </button>
+      )}
       {missing && account && (
         <button type="button" className="btn btn-sm" disabled={['checking', 'saving'].includes(cloudStatus)}
           onClick={event => { event.preventDefault(); void syncLibrary(); }}>
           Đồng bộ lại
         </button>
       )}
-      <button type="button" className="btn btn-sm" onClick={event => {
-        event.preventDefault();
-        fileInput.current.click();
-      }}>
-        Chọn tệp ảnh
-      </button>
-      <input ref={fileInput} type="file" accept="image/*" hidden onChange={event => {
-        const file = event.currentTarget.files[0];
-        event.currentTarget.value = '';
-        if (file) onAttach(url, file);
-      }} />
+      {canAttach && <>
+        <button type="button" className="btn btn-sm" onClick={event => {
+          event.preventDefault();
+          fileInput.current.click();
+        }}>
+          Chọn tệp ảnh
+        </button>
+        <input ref={fileInput} type="file" accept="image/*" hidden onChange={event => {
+          const file = event.currentTarget.files[0];
+          event.currentTarget.value = '';
+          if (file) onAttach(url, file);
+        }} />
+      </>}
     </span>
   );
   // Retry embedded images through a short URL if the browser rejected the data URL.

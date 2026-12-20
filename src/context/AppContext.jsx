@@ -7,6 +7,7 @@ import { claimBrowserLibrary, importableBrowserLibrary, readAccountSettings, rea
 import { readingPreferences } from '../data/personalLibrary';
 import { createLibrarySync } from '../data/librarySync';
 import { defaultFontSize } from '../utils/readerDefaults';
+import { hasNewSummaryImages, removeDocumentKeepingImages } from '../utils/summaryImages';
 
 const AppContext = createContext(null);
 
@@ -384,9 +385,10 @@ export function AppProvider({ children, auth }) {
       setMany(entries).catch(err => {
         lastDocumentsRef.current = null;
         console.error('Failed to save suttas', err);
+        showToast('Chưa lưu được dữ liệu trên máy. Hãy kiểm tra dung lượng trống trước khi đóng trang.');
       });
     }
-  }, [browserPrefix]);
+  }, [browserPrefix, showToast]);
 
   useEffect(() => {
     if (!isLoaded || account) return;
@@ -396,7 +398,7 @@ export function AppProvider({ children, auth }) {
       return;
     }
     pendingSaveRef.current = { documents, positions, hiddenApiIds };
-    if (saveTypeImmediately.current) {
+    if (saveTypeImmediately.current || hasNewSummaryImages(lastDocumentsRef.current, documents)) {
       saveTypeImmediately.current = false;
       flushSuttas();
       return;
@@ -524,7 +526,7 @@ export function AppProvider({ children, auth }) {
 
   const deleteSutta = useCallback((id) => {
     setLibraryState(current => ({
-      documents: current.documents.filter(s => s.id !== id),
+      documents: removeDocumentKeepingImages(current.documents, id),
       hiddenApiIds: current.hiddenApiIds.includes(id) ? current.hiddenApiIds : [...current.hiddenApiIds, id],
     }));
     setPositions(prev => {

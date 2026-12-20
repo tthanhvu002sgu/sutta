@@ -7,6 +7,28 @@ export function getSummaryImageSource(images, url) {
   return isSummaryImageSource(source) ? source : '';
 }
 
+// An edit can remove the Markdown without removing its attachment. Offer
+// these images only in the editor, since removal may have been intentional.
+export function unusedPastedImages(content, images) {
+  const urls = Object.keys(images || {}).filter(url => url.startsWith('sutta-image:') && getSummaryImageSource(images, url));
+  if (!urls.length) return [];
+  const used = new Set(content.match(/sutta-image:[a-z\d-]+/gi));
+  return urls.filter(url => !used.has(url));
+}
+
+// Image maps are replaced immutably on paste and attachment. Reading
+// positions and ordinary text edits keep the existing map.
+export function hasNewSummaryImages(previous, documents) {
+  if (documents === previous) return false;
+  let byId;
+  return documents.some((doc, index) => {
+    if (!doc.summaryImages) return false;
+    if (previous?.[index]?.id === doc.id) return previous[index].summaryImages !== doc.summaryImages;
+    byId ??= new Map(previous?.map(item => [item.id, item.summaryImages]));
+    return byId.get(doc.id) !== doc.summaryImages;
+  });
+}
+
 // Imported copies can retain the attachment even when the selected copy
 // contains only its Markdown reference. Never match by filename or alt text.
 export function resolveSummaryImages(doc, documents) {
@@ -21,6 +43,18 @@ export function resolveSummaryImages(doc, documents) {
     images[url] = copy.summaryImages[url];
   }
   return images;
+}
+
+// A preview can be borrowing a pasted image from the copy being deleted.
+// Keep only the UUIDs still referenced by another private document.
+export function removeDocumentKeepingImages(documents, id) {
+  const removed = documents.find(doc => doc.id === id);
+  const remaining = documents.filter(doc => doc.id !== id);
+  if (!removed?.summaryImages || removed.apiRevision !== undefined) return remaining;
+  return remaining.map(doc => {
+    const summaryImages = resolveSummaryImages(doc, [removed]);
+    return summaryImages === doc.summaryImages ? doc : { ...doc, summaryImages };
+  });
 }
 
 export function readSummaryImage(file) {
