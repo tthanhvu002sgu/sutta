@@ -105,12 +105,16 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
       const result = await accountRequest(PATH + '?paged=1', { account, headers, method: backupKey ? 'POST' : 'GET' });
       if (!result) return null;
       if (!result.parts) return { ...result, library: prepare(result.library) };
-      const documents = [];
+      const batches = [];
       try {
-        for (let part = 0; part < result.parts; part += 1) {
-          const batch = await accountRequest(`${PATH}?revision=${result.revision}&part=${part}`, { account });
-          documents.push(...batch.documents);
+        // Bound concurrency and preserve server order even when parts arrive out of order.
+        for (let start = 0; start < result.parts; start += 4) {
+          const count = Math.min(4, result.parts - start);
+          batches.push(...await Promise.all(Array.from({ length: count }, (_, offset) =>
+            accountRequest(`${PATH}?revision=${result.revision}&part=${start + offset}`, { account })
+          )));
         }
+        const documents = batches.flatMap(batch => batch.documents);
         return { ...result, library: prepare({ ...result.library, documents }) };
       } catch (error) {
         if (error.status !== 412 || attempt > 0) throw error;
@@ -206,7 +210,7 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
   }
 
   return {
-    async open({ legacy, backupKey, claim, canOpen = () => true }) {
+    async open({ readLegacy, backupKey, claim, canOpen = () => true }) {
       const [local, migrated, latest] = await Promise.all([
         get(key).catch(() => null), get(legacyKey).catch(() => false), get(latestKey).catch(() => null),
       ]);
@@ -225,7 +229,8 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
         void setMany([[latestKey, key]]).catch(() => {});
       }
       const migrationKey = migrated ? '' : backupKey;
-      if (stored?.record && !migrationKey && canOpen(stored.draft || stored.record.library)) {
+      if (stored?.record && !migrationKey && await canOpen(stored.draft || stored.record.library)) {
+        if (stopped) return null;
         record = stored.record;
         draft = stored.draft || record.library;
         needsRefresh = true;
@@ -257,8 +262,9 @@ export function createLibrarySync({ account, prepare, onLibrary, onStatus, check
           remoteConflict = remote;
         }
       }
-      const trustedImport = remote?.trustedLocal && !migrated && legacy && !remoteConflict &&
-        await claim().catch(() => false);
+      const legacy = remote?.trustedLocal && migrationKey && !remoteConflict && await readLegacy?.();
+      if (stopped) return null;
+      const trustedImport = legacy && await claim().catch(() => false);
       if (trustedImport) draft = prepare(importLibrary(draft, legacy, () => crypto.randomUUID()));
       if (remoteError) reportError(remoteError);
       else report(remoteConflict ? 'conflict' : pending() ? 'pending' : 'synced');

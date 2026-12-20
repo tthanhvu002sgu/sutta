@@ -6,6 +6,14 @@ import { readingPreferences } from './personalLibrary';
 
 const LOCAL_OWNER_KEY = 'sutta-legacy-browser-owner';
 
+// Most signed-in visits only need to know whether a legacy import is possible.
+export async function readBrowserBackupKey(accountId) {
+  const [owner, stored] = await getMany([LOCAL_OWNER_KEY, 'sutta-settings']);
+  if (owner && owner !== accountId) return;
+  const older = localStorage.getItem('sutta-settings');
+  return (older ? JSON.parse(older) : stored)?.backupKey?.trim();
+}
+
 export async function readBrowserLibrary(accountId) {
   const owner = await get(LOCAL_OWNER_KEY);
   if (owner && accountId && owner !== accountId) return null;

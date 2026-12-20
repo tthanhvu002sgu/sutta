@@ -1,9 +1,9 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { set, setMany } from 'idb-keyval';
 import { initialSuttas } from '../data/initialData';
-import { asLocalSutta, loadPublicLibrary, mergePublicLibrary, privateDocuments } from '../data/apiLibrary';
+import { asLocalSutta, cachedPublicRecord, loadPublicLibrary, mergePublicLibrary, privateDocuments } from '../data/apiLibrary';
 import { isSuttaBackup } from '../data/backupFormat';
-import { claimBrowserLibrary, importableBrowserLibrary, readAccountSettings, readBrowserLibrary } from '../data/browserLibrary';
+import { claimBrowserLibrary, importableBrowserLibrary, readAccountSettings, readBrowserBackupKey, readBrowserLibrary } from '../data/browserLibrary';
 import { readingPreferences } from '../data/personalLibrary';
 import { createLibrarySync } from '../data/librarySync';
 import { defaultFontSize } from '../utils/readerDefaults';
@@ -204,7 +204,9 @@ export function AppProvider({ children, auth }) {
       try {
         const catalog = loadPublicLibrary();
         const parsed = parseUrlState();
-        const browser = readBrowserLibrary(account?.id);
+        const target = parsed?.suttaId;
+        let cachedTarget;
+        const readTarget = () => cachedTarget ??= cachedPublicRecord(target);
         let loadedSettings;
         let loadedPositions;
         let hidden;
@@ -225,13 +227,19 @@ export function AppProvider({ children, auth }) {
             },
           });
           syncRef.current = sync;
-          const [legacy, deviceSettings] = await Promise.all([
-            browser.catch(() => null), readAccountSettings(account.id).catch(() => ({})),
+          const [backupKey, deviceSettings] = await Promise.all([
+            readBrowserBackupKey(account.id).catch(() => null), readAccountSettings(account.id).catch(() => ({})),
           ]);
+          if (cancelled) return;
           const library = await sync.open({
-            canOpen: cached => !parsed?.suttaId ||
-              withPublicLibrary(cached, []).some(doc => doc.id === parsed.suttaId),
-            legacy: legacy && importableBrowserLibrary(legacy), backupKey: legacy?.settings?.backupKey?.trim(),
+            canOpen: async cached => !target ||
+              withPublicLibrary(cached, []).some(doc => doc.id === target) ||
+              (!cached.hiddenIds.includes(target) && Boolean(await readTarget())),
+            backupKey,
+            readLegacy: async () => {
+              const legacy = await readBrowserLibrary(account.id).catch(() => null);
+              return legacy && importableBrowserLibrary(legacy);
+            },
             claim: () => claimBrowserLibrary(account.id),
           });
           if (cancelled || !library) return;
@@ -240,7 +248,7 @@ export function AppProvider({ children, auth }) {
           loadedPositions = library.positions;
           loadedSettings = { ...deviceSettings, ...library.preferences };
         } else {
-          const local = await browser;
+          const local = await readBrowserLibrary();
           if (cancelled) return;
           setBrowserPrefix(local.prefix);
           finalSuttas = local.documents || initialSuttas;
@@ -248,13 +256,19 @@ export function AppProvider({ children, auth }) {
           loadedPositions = local.positions;
           loadedSettings = local.settings;
         }
-        if (parsed?.suttaId && !finalSuttas.some(doc => doc.id === parsed.suttaId) &&
-            !hidden.includes(parsed.suttaId)) {
+        const missing = target && !finalSuttas.some(doc => doc.id === target) && !hidden.includes(target);
+        const cached = missing && await readTarget();
+        if (cancelled) return;
+        if (missing && !cached) {
           const records = await catalog;
           if (cancelled) return;
           publicRef.current = records;
           finalSuttas = mergePublicLibrary(finalSuttas, records, hidden);
         } else {
+          if (cached) {
+            publicRef.current = [cached];
+            finalSuttas = mergePublicLibrary(finalSuttas, [cached], hidden);
+          }
           void catalog.then(records => {
             if (cancelled || !records.length) return;
             publicRef.current = records;

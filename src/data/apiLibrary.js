@@ -1,3 +1,4 @@
+import { get, set } from 'idb-keyval';
 import { contentType } from './contentType.js';
 import { initialSuttas } from './initialData.js';
 import { publicSamples } from './publicSuttas.js';
@@ -6,12 +7,34 @@ import { textToHtml } from '../utils/markdownHtml.js';
 const samples = new Map(initialSuttas.map(sutta => [sutta.id, sutta]));
 const sampleTexts = new Map(publicSamples.map(sutta => [sutta.id, sutta.text]));
 
-export async function loadPublicLibrary() {
+const catalogKey = 'sutta-public-catalog';
+let startupCatalog;
+
+export function preloadPublicLibrary() {
+  startupCatalog = fetchCatalog();
+}
+
+export function loadPublicLibrary() {
+  const catalog = startupCatalog ?? fetchCatalog();
+  // Share the startup request through React's development effect replay.
+  queueMicrotask(() => { startupCatalog = undefined; });
+  return catalog;
+}
+
+export async function cachedPublicRecord(id) {
+  const records = await get(catalogKey).catch(() => null);
+  return records?.find(record => record.id === id);
+}
+
+async function fetchCatalog() {
   try {
     const response = await fetch('/api/suttas?include=content', { signal: AbortSignal.timeout(2500) });
     if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
       const { suttas } = await response.json();
-      if (Array.isArray(suttas)) return suttas;
+      if (Array.isArray(suttas)) {
+        void set(catalogKey, suttas).catch(() => {});
+        return suttas;
+      }
     }
   } catch {
     // Keep the local library available offline.

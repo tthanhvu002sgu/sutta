@@ -74,11 +74,28 @@ test('cold open downloads once and new tab reuses only the confirmed account rec
   assert.equal(requests[1].headers['If-None-Match'], undefined);
 });
 
+test('cold open fetches up to four parts concurrently and restores document order', async t => {
+  const { sync } = setup(t, null);
+  const parts = Array.from({ length: 5 }, () => Promise.withResolvers());
+  const requested = [];
+  globalThis.fetch.mock.mockImplementation(path => {
+    if (path.endsWith('?paged=1')) return Promise.resolve(Response.json({ ...record, parts: 5 }));
+    const index = Number(new URL(path, 'http://localhost').searchParams.get('part'));
+    requested.push(index);
+    return parts[index].promise;
+  });
+  const opening = sync.open({});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requested, [0, 1, 2, 3]);
+  for (const id of [3, 2, 1, 0, 4]) parts[id].resolve(Response.json({ documents: [{ id }] }));
+  assert.deepEqual((await opening).documents.map(doc => doc.id), [0, 1, 2, 3, 4]);
+});
+
 test('deep link missing from cache waits for the newer revision', async t => {
   const { sync, requests, response } = setup(t);
   const fresh = { ...library, documents: [{ id: 'b' }] };
   response.resolve(Response.json({ revision: 8, library: fresh }));
-  assert.deepEqual(await sync.open({ canOpen: value => value.documents.some(doc => doc.id === 'b') }), fresh);
+  assert.deepEqual(await sync.open({ canOpen: async value => value.documents.some(doc => doc.id === 'b') }), fresh);
   await sync.start();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].headers['If-None-Match'], '"7"');
@@ -109,7 +126,25 @@ test('offline startup keeps a pending draft and checks the base revision first',
 test('legacy ownership verification still uses POST even with a cache', async t => {
   const { sync, requests, response } = setup(t);
   response.resolve(Response.json(record));
-  await sync.open({ backupKey: 'test' });
+  await sync.open({ backupKey: 'test', readLegacy: () => assert.fail('unverified import') });
   assert.equal(requests[0].method, 'POST');
   assert.equal(requests[0].headers['If-None-Match'], undefined);
+});
+
+test('trusted legacy data is loaded once, after ownership verification', async t => {
+  const { sync, create, response } = setup(t);
+  response.resolve(Response.json({ ...record, trustedLocal: true }));
+  let reads = 0;
+  const options = {
+    backupKey: 'test',
+    readLegacy: async () => {
+      reads++;
+      return { ...library, documents: [{ id: 'b', title: 'B' }] };
+    },
+    claim: async () => true,
+  };
+  const opened = await sync.open(options);
+  assert.deepEqual(opened.documents.map(doc => doc.id), ['a', 'b']);
+  assert.deepEqual(await create().open(options), opened);
+  assert.equal(reads, 1);
 });
