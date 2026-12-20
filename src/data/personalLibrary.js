@@ -12,6 +12,7 @@ const preferenceTypes = {
   readingMode: 'string',
   markdownEnabled: 'boolean',
   librarySortOrder: 'string',
+  libraryTypeFilter: 'string',
 };
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -27,6 +28,7 @@ export const emptyLibrary = { documents: [], hiddenIds: [], positions: {}, prefe
 export function readingPreferences(settings) {
   return Object.fromEntries(Object.entries(settings || {}).filter(([key, value]) =>
     Object.hasOwn(preferenceTypes, key) && typeof value === preferenceTypes[key] &&
+    (key !== 'libraryTypeFilter' || ['all', 'docs', 'sutta'].includes(value)) &&
     (typeof value !== 'number' || Number.isFinite(value))
   ));
 }

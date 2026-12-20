@@ -55,7 +55,10 @@ function AppShell() {
     setView('reader');
     setPassageTarget({ suttaId, passage });
   }
-  const [typeFilter, setTypeFilter] = useState('all');
+  const typeFilter = settings.libraryTypeFilter;
+  function setTypeFilter(type) {
+    updateSetting('libraryTypeFilter', type);
+  }
   function followType(type) {
     if (typeFilter !== 'all') setTypeFilter(type);
   }

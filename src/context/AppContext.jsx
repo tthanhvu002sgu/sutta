@@ -25,6 +25,7 @@ const DEFAULT_SETTINGS = {
   readingMode: 'scroll',
   markdownEnabled: true,
   librarySortOrder: 'newest',
+  libraryTypeFilter: 'all',
 };
 
 function prepareLibrary(library) {
@@ -348,6 +349,7 @@ export function AppProvider({ children, auth }) {
   }, [suttas]);
 
   const pendingSaveRef = useRef(null);
+  const saveTypeImmediately = useRef(false);
   const lastDocumentsRef = useRef(null);
   const saveTimeoutRef = useRef(null);
   const isFirstLoadRef = useRef(true);
@@ -380,6 +382,11 @@ export function AppProvider({ children, auth }) {
       return;
     }
     pendingSaveRef.current = { documents, positions, hiddenApiIds };
+    if (saveTypeImmediately.current) {
+      saveTypeImmediately.current = false;
+      flushSuttas();
+      return;
+    }
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(() => {
       flushSuttas();
@@ -523,6 +530,7 @@ export function AppProvider({ children, auth }) {
   }, []);
 
   const updateSutta = useCallback((id, updates) => {
+    if (!account && Object.hasOwn(updates, 'type')) saveTypeImmediately.current = true;
     setSuttas(prev => prev.map(sutta => {
       if (sutta.id !== id) return sutta;
       const changes = typeof updates === 'function' ? updates(sutta) : updates;
@@ -540,7 +548,7 @@ export function AppProvider({ children, auth }) {
         annotations: { ...s.annotations, [tokenKey]: { word, note, ...extraProps } }
       };
     }));
-  }, [setSuttas]);
+  }, [account, setSuttas]);
 
   const removeAnnotation = useCallback((suttaId, tokenKey) => {
     setSuttas(prev => prev.map(s => {

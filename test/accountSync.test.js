@@ -212,8 +212,8 @@ test('owner receives the old library once and each Google session sees only its 
     const write = headers => request('/api/me/library', {
       method: 'PUT', headers: { ...ownerHeaders, 'Content-Type': 'application/json', 'If-Match': '"1"', ...headers },
       body: JSON.stringify({
-        ...record.library, documents: [...record.library.documents, doc('new')],
-        preferences: { theme: 'sepia', backupKey: 'not a preference' },
+        ...record.library, documents: [...record.library.documents, { ...doc('new'), type: 'docs' }],
+        preferences: { theme: 'sepia', libraryTypeFilter: 'docs', backupKey: 'not a preference' },
       }),
     });
     assert.equal((await write({ Origin: 'https://elsewhere.example' })).status, 403);
@@ -224,7 +224,8 @@ test('owner receives the old library once and each Google session sees only its 
     const library = await (await request('/api/me/library', { headers: nextDevice })).json();
     assert.equal(library.revision, 2);
     assert.deepEqual(library.library.documents.map(item => item.id), ['original', 'new']);
-    assert.deepEqual(library.library.preferences, { theme: 'sepia' });
+    assert.equal(library.library.documents[1].type, 'docs');
+    assert.deepEqual(library.library.preferences, { theme: 'sepia', libraryTypeFilter: 'docs' });
 
     assert.equal((await request('/api/auth/logout', { method: 'POST', headers: nextDevice })).status, 200);
     assert.equal((await request('/api/me/library', { headers: nextDevice })).status, 401);
