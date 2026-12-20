@@ -33,12 +33,65 @@ function normalizePastedDiagram(source) {
     .replace(/\|["“]([^|\r\n]*?)["”]\|/g, (_, label) => `|${quoteLabel(label)}|`);
 }
 
+function openDiagram(svg) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'diagram-viewer';
+  dialog.setAttribute('aria-label', 'Xem sơ đồ Mermaid');
+  const toolbar = document.createElement('div');
+  const viewport = document.createElement('div');
+  viewport.className = 'diagram-viewport';
+  viewport.tabIndex = 0;
+  const canvas = document.createElement('div');
+  // Isolate Mermaid's styles and marker IDs from the page and the inline preview.
+  const copy = svg.cloneNode(true);
+  canvas.attachShadow({ mode: 'open' }).append(copy);
+  viewport.append(canvas);
+  dialog.append(toolbar, viewport);
+
+  function button(text, label, action) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.className = 'btn btn-sm';
+    control.textContent = text;
+    control.setAttribute('aria-label', label);
+    control.onclick = action;
+    toolbar.append(control);
+    return control;
+  }
+
+  let scale = 1;
+  const smaller = button('−', 'Thu nhỏ', () => resize(scale / 1.3));
+  const larger = button('+', 'Phóng to', () => resize(scale * 1.3));
+  button('Vừa khung', 'Vừa khung', () => resize(fit()));
+  button('Đóng', 'Đóng', () => dialog.close()).autofocus = true;
+  dialog.onclick = event => {
+    if (event.target === dialog) dialog.close();
+  };
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+
+  const box = svg.viewBox.baseVal;
+  const width = box.width || svg.clientWidth;
+  const height = box.height || svg.clientHeight;
+  const fit = () => Math.min(viewport.clientWidth / width, viewport.clientHeight / height);
+  function resize(next) {
+    scale = Math.max(Math.min(fit(), 0.25), Math.min(next, 5));
+    smaller.disabled = scale <= Math.min(fit(), 0.25);
+    larger.disabled = scale >= 5;
+    Object.assign(copy.style, { maxWidth: 'none', margin: 'auto', width: `${width * scale}px` });
+  }
+  resize(Math.max(1.25, fit()));
+  return dialog;
+}
+
 // Keep the preview outside innerHTML so edits, annotations and exports retain the source.
 export function useMermaidReader(ref, enabled = true) {
   useEffect(() => {
     const root = ref.current;
     if (!enabled || !root) return;
     const previews = new WeakMap();
+    let viewer;
     let active = true;
 
     async function draw(host, preview) {
@@ -77,7 +130,19 @@ export function useMermaidReader(ref, enabled = true) {
           margin: '1em auto',
           background: 'white',
         });
-        shadow.replaceChildren(svg);
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.title = 'Phóng to sơ đồ';
+        trigger.setAttribute('aria-label', trigger.title);
+        trigger.setAttribute('aria-haspopup', 'dialog');
+        trigger.style.cssText = 'display:block;width:100%;padding:0;border:0;background:none;font:inherit;cursor:zoom-in';
+        trigger.onclick = event => {
+          event.stopPropagation();
+          viewer = openDiagram(svg);
+          viewer.addEventListener('close', () => { viewer = null; }, { once: true });
+        };
+        trigger.append(svg);
+        shadow.replaceChildren(trigger);
         host.dispatchEvent(new Event('diagram-layout', { bubbles: true }));
         // Re-measure labels once web fonts arrive. A slow font request needn't hold up the preview.
         loadingFont?.then(faces => {
@@ -113,6 +178,7 @@ export function useMermaidReader(ref, enabled = true) {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
     return () => {
       active = false;
+      viewer?.close();
       observer.disconnect();
     };
   }, [ref, enabled]);

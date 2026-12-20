@@ -2093,6 +2093,50 @@ input[type="color"] {
   display: none !important;
 }
 
+.diagram-viewer {
+  margin: auto;
+  width: 96vw;
+  height: 94dvh;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.diagram-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.diagram-viewer::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.diagram-viewer > div:first-child {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+}
+
+.diagram-viewer .btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.diagram-viewport {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: white;
+}
+
+.diagram-viewport > div {
+  display: flex;
+  min-height: 100%;
+  width: max-content;
+  min-width: 100%;
+}
+
 .paged-mode .markdown-body .sutta-mermaid {
   break-inside: avoid-column !important;
 }
