@@ -6,7 +6,7 @@ import { createRedisStore } from './suttaStore.js';
 const samples = new Map(publicSamples.map(record => [record.id, record]));
 const idPattern = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const maxBodyBytes = 2 * 1024 * 1024;
-const fields = { title: 240, subtitle: 240, text: 250_000, summary: 100_000, format: 8 };
+const fields = { type: 5, title: 240, subtitle: 240, text: 250_000, summary: 100_000, format: 8 };
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -65,6 +65,8 @@ function validate(body, creating) {
       throw new ApiError(400, `Invalid ${key}. Expected a string up to ${fields[key]} characters.`);
     } else if ((key === 'title' || key === 'text') && !value.trim()) {
       throw new ApiError(400, `${key} cannot be empty.`);
+    } else if (key === 'type' && !['sutta', 'docs'].includes(value)) {
+      throw new ApiError(400, 'type must be sutta or docs.');
     } else if (key === 'format' && !['markdown', 'plain'].includes(value)) {
       throw new ApiError(400, 'format must be markdown or plain.');
     }
@@ -115,15 +117,15 @@ export function createSuttaApi({ key, store, ownerAuthorized = false }) {
           const record = (await store?.get(id)) || samples.get(id);
           if (!record) throw new ApiError(404, 'Sutta not found.');
           res.setHeader('ETag', etag(record));
-          return json(res, 200, record);
+          return json(res, 200, { type: 'sutta', ...record });
         }
         const records = new Map(samples);
         for (const record of (await store?.list()) || []) records.set(record.id, record);
         const includeContent = new URL(req.url, 'http://localhost').searchParams.get('include') === 'content';
         return json(res, 200, { suttas: [...records.values()].map(record => {
-          if (includeContent) return record;
+          if (includeContent) return { type: 'sutta', ...record };
           const { id, title, subtitle, format, revision, createdAt, updatedAt } = record;
-          return { id, title, subtitle, format, revision, createdAt, updatedAt };
+          return { id, title, subtitle, type: record.type ?? 'sutta', format, revision, createdAt, updatedAt };
         }) });
       }
 
@@ -151,7 +153,7 @@ export function createSuttaApi({ key, store, ownerAuthorized = false }) {
         if (req.headers['if-match'] !== etag(current)) throw new ApiError(412, 'Revision changed. Fetch the latest version.');
       }
       const record = {
-        id: recordId, subtitle: '', summary: '', format: 'markdown',
+        id: recordId, type: 'sutta', subtitle: '', summary: '', format: 'markdown',
         createdAt: now.slice(0, 10), ...current, ...changes,
         revision: (current?.revision || 0) + 1, updatedAt: now,
       };

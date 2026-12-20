@@ -1,3 +1,4 @@
+import { contentType } from './contentType.js';
 import { initialSuttas } from './initialData.js';
 import { publicSamples } from './publicSuttas.js';
 import { textToHtml } from '../utils/markdownHtml.js';
@@ -32,6 +33,7 @@ function toReaderSutta(record, sample) {
   const keepSections = sample && record.format === 'plain' && record.text === sampleTexts.get(record.id);
   return {
     id: record.id,
+    type: contentType(record),
     title: record.title,
     subtitle: record.subtitle,
     createdAt: record.createdAt,

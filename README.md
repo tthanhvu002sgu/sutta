@@ -152,7 +152,7 @@ Bản công khai là bản chụp tại thời điểm gửi. Để đăng lại
 | `POST` | `/api/suttas` | Tạo bài mới với `id`, `title` và `text`. |
 | `PATCH` | `/api/suttas/{id}` | Cập nhật các trường được gửi. Gửi `If-Match` với giá trị `ETag` từ lần đọc gần nhất. |
 
-`text` là nội dung kinh, `summary` là bản giải thích Markdown và `subtitle` là phụ đề. `format` nhận `markdown` (mặc định) hoặc `plain`. Đọc công khai. Tạo và sửa dùng `Authorization: Bearer <SUTTA_API_KEY>` cùng `Content-Type: application/json`. Khi nhận `412`, đọc lại bài và kiểm tra nội dung mới trước khi gửi bản cập nhật. `428` báo thiếu `If-Match`.
+`type` nhận `sutta` (mặc định) hoặc `docs` (tài liệu). `text` là nội dung bài đọc, `summary` là bản giải thích Markdown và `subtitle` là phụ đề. `format` nhận `markdown` (mặc định) hoặc `plain`. Đọc công khai. Tạo và sửa dùng `Authorization: Bearer <SUTTA_API_KEY>` cùng `Content-Type: application/json`. Khi nhận `412`, đọc lại bài và kiểm tra nội dung mới trước khi gửi bản cập nhật. `428` báo thiếu `If-Match`.
 
 ```http
 PATCH /api/suttas/dhp-1

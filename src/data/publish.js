@@ -1,9 +1,11 @@
+import { contentType } from './contentType.js';
+
 export function publication(sutta, text) {
   const { id, title, subtitle = '' } = sutta;
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) {
     throw new Error('ID bài này không hợp lệ cho API.');
   }
-  return { id, title, subtitle, text, format: 'plain' };
+  return { id, title, subtitle, type: contentType(sutta), text, format: 'plain' };
 }
 
 export async function checkPublication(id, signal) {
@@ -17,11 +19,11 @@ export async function checkPublication(id, signal) {
   return { title: record.title, etag };
 }
 
-export async function publish({ id, title, subtitle, text, format }, key, current, account) {
+export async function publish({ id, title, subtitle, type, text, format }, key, current, account) {
   const headers = { 'Content-Type': 'application/json' };
   if (account) headers['X-Sutta-Account'] = account.id;
   else headers.Authorization = 'Bearer ' + key.trim();
-  const body = { title, subtitle, text, format };
+  const body = { title, subtitle, type, text, format };
   if (current) headers['If-Match'] = current.etag;
   else body.id = id;
   const path = account

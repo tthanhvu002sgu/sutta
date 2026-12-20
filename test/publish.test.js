@@ -27,19 +27,21 @@ test('publish a local document and update only the reviewed revision', async t =
     id: 'sutta-test', title: 'Bài kinh', annotations: { note: 'private' },
     summaryContent: 'private', htmlContent: 'private', scrollPosition: 42,
   }, 'Văn bản');
-  assert.deepEqual(doc, { id: 'sutta-test', title: 'Bài kinh', subtitle: '', text: 'Văn bản', format: 'plain' });
+  assert.deepEqual(doc, { id: 'sutta-test', title: 'Bài kinh', subtitle: '', type: 'sutta', text: 'Văn bản', format: 'plain' });
   assert.equal(await checkPublication(doc.id), null);
   await assert.rejects(publish(doc, 'wrong', null), /không đúng/);
   assert.equal(records.size, 0);
+  await assert.rejects(publish({ ...doc, type: 'other' }, 'test-key', null), /type must be/);
   await publish(doc, 'test-key', null);
   const list = await (await fetch('/api/suttas')).json();
-  assert.ok(list.suttas.some(item => item.id === doc.id && !('text' in item)));
+  assert.ok(list.suttas.some(item => item.id === doc.id && item.type === 'sutta' && !('text' in item)));
   const current = await checkPublication(doc.id);
   assert.equal(current.etag, '"1"');
   records.get(doc.id).summary = 'existing public summary';
-  await publish({ ...doc, text: 'Updated' }, 'test-key', current);
+  await publish({ ...doc, type: 'docs', text: 'Updated' }, 'test-key', current);
   await assert.rejects(publish(doc, 'test-key', current), /đã thay đổi/);
   const result = await (await fetch('/api/suttas/sutta-test')).json();
+  assert.equal(result.type, 'docs');
   assert.equal(result.text, 'Updated');
   assert.equal(result.summary, 'existing public summary');
   assert.equal(result.revision, 2);

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { typeLabels } from '../data/contentType';
 import { useApp } from '../context/AppContext';
 import { textToHtml } from '../utils/markdownHtml';
 import { IconUpload, IconClose } from './Icons';
@@ -38,7 +39,9 @@ function parseText(text) {
   return sections;
 }
 
-export default function UploadModal({ onClose }) {
+export default function UploadModal({ onClose, initialType, onAdded }) {
+  const [type, setType] = useState(initialType === 'docs' ? 'docs' : 'sutta');
+  const isDocs = type === 'docs';
   const { addSutta } = useApp();
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
@@ -83,7 +86,7 @@ export default function UploadModal({ onClose }) {
     if (!title.trim() || !text.trim()) return;
     const content = parseText(text);
     if (content.length === 0) {
-      alert('Nội dung kinh không hợp lệ. Vui lòng nhập văn bản.');
+      alert('Nội dung không hợp lệ. Vui lòng nhập văn bản.');
       return;
     }
     // Store raw block HTML so toggling Markdown ON/OFF on the main reader
@@ -91,6 +94,7 @@ export default function UploadModal({ onClose }) {
     const htmlContent = textToHtml(text, { enableMarkdown: false });
     addSutta({
       id: 'sutta-' + generateId(),
+      type,
       title: title.trim(),
       subtitle: subtitle.trim(),
       createdAt: new Date().toISOString(),
@@ -99,6 +103,7 @@ export default function UploadModal({ onClose }) {
       markdownSource: formatMode === 'markdown' ? text : undefined,
       annotations: {}
     });
+    onAdded(type);
     onClose();
   }
 
@@ -106,17 +111,24 @@ export default function UploadModal({ onClose }) {
     <div className="modal-overlay">
       <div className="modal">
         <div className="modal-header">
-          <h2 className="modal-title">Thêm bài kinh mới</h2>
+          <h2 className="modal-title">Thêm bài mới</h2>
           <button className="icon-btn" onClick={onClose} title="Đóng" aria-label="Đóng">
             <IconClose size={16} />
           </button>
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="upload-title">Tên bài kinh</label>
+          <label className="form-label" htmlFor="upload-type">Loại nội dung</label>
+          <select className="form-input" id="upload-type" value={type} onChange={e => setType(e.target.value)}>
+            {Object.entries(typeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="upload-title">{isDocs ? 'Tên tài liệu' : 'Tên bài kinh'}</label>
           <input
             className="form-input"
-            placeholder="Ví dụ: Kinh Pháp Cú, Phẩm Song Yếu"
+            placeholder={isDocs ? 'Ví dụ: Ghi chép học tập' : 'Ví dụ: Kinh Pháp Cú, Phẩm Song Yếu'}
             value={title}
             onChange={e => setTitle(e.target.value)}
             id="upload-title"
@@ -124,10 +136,10 @@ export default function UploadModal({ onClose }) {
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="upload-subtitle">Phụ đề hoặc tên Pāli</label>
+          <label className="form-label" htmlFor="upload-subtitle">{isDocs ? 'Phụ đề' : 'Phụ đề hoặc tên Pāli'}</label>
           <input
             className="form-input"
-            placeholder="Ví dụ: Dhammapada, Yamaka Vagga"
+            placeholder={isDocs ? 'Ví dụ: Chương 1' : 'Ví dụ: Dhammapada, Yamaka Vagga'}
             value={subtitle}
             onChange={e => setSubtitle(e.target.value)}
             id="upload-subtitle"
@@ -136,7 +148,7 @@ export default function UploadModal({ onClose }) {
 
         <div className="form-group">
           <div className="form-label-row">
-            <label className="form-label" htmlFor="upload-text" style={{ marginBottom: 0 }}>Nội dung kinh</label>
+            <label className="form-label" htmlFor="upload-text" style={{ marginBottom: 0 }}>Nội dung</label>
             <div className="segmented-control" role="radiogroup" aria-label="Định dạng nội dung">
               <button
                 type="button"
@@ -192,7 +204,7 @@ export default function UploadModal({ onClose }) {
             disabled={!title.trim() || !text.trim()}
             id="upload-submit"
           >
-            Thêm bài kinh
+            {isDocs ? 'Thêm tài liệu' : 'Thêm bài kinh'}
           </button>
         </div>
       </div>

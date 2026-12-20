@@ -1,5 +1,7 @@
 import { useState, useMemo, memo } from 'react';
 import { useApp } from '../context/AppContext';
+import TypeFilter from './TypeFilter';
+import { contentType } from '../data/contentType';
 import ResponsivePanel from './ResponsivePanel';
 import {
   IconDharma,
@@ -19,7 +21,7 @@ function creationTime(sutta) {
   return Number.isNaN(time) ? -Infinity : time;
 }
 
-function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
+function Sidebar({ typeFilter, setTypeFilter, onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
   const { suttas, activeSuttaId, setActiveSuttaId, deleteSutta, setView, view, settings, updateSetting } = useApp();
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState(false);
@@ -28,8 +30,9 @@ function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
   const visibleSuttas = useMemo(() => {
     const query = search.toLowerCase();
     const matches = suttas.filter(s =>
-      s.title.toLowerCase().includes(query) ||
-      s.subtitle?.toLowerCase().includes(query)
+      (typeFilter === 'all' || contentType(s) === typeFilter) &&
+      (s.title.toLowerCase().includes(query) ||
+      s.subtitle?.toLowerCase().includes(query))
     );
 
     if (sortOrder === 'title') {
@@ -37,12 +40,12 @@ function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
     }
 
     return matches.sort((a, b) => creationTime(b) - creationTime(a));
-  }, [suttas, search, sortOrder]);
+  }, [suttas, search, sortOrder, typeFilter]);
 
   return (
     <>
       <ResponsivePanel as="aside" id="sutta-library" className={`sidebar${collapsed && !compact ? ' collapsed' : ''}`}
-        compact={compact} open={mobileOpen} onClose={onCloseMobile} label="Thư viện kinh" inert={!compact && collapsed}>
+        compact={compact} open={mobileOpen} onClose={onCloseMobile} label="Thư viện" inert={!compact && collapsed}>
         <div className="sidebar-header">
           <div className="sidebar-logo">
             <span className="sidebar-logo-mark">
@@ -71,10 +74,10 @@ function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
             <span className="sidebar-search-icon"><IconSearch size={14} /></span>
             <input
               type="text"
-              placeholder="Tìm bài kinh..."
+              placeholder="Tìm theo tiêu đề..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              aria-label="Tìm bài kinh"
+              aria-label="Tìm theo tiêu đề"
             />
             {search && (
               <button
@@ -93,7 +96,7 @@ function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
         <div className="sidebar-actions">
           <button className="btn btn-sm btn-primary" onClick={onUpload} id="btn-new-sutta">
             <IconPlus size={14} />
-            <span>Thêm kinh mới</span>
+            <span>Thêm bài mới</span>
           </button>
           <div className="sidebar-tools" role="group" aria-label="Công cụ thư viện">
             <button
@@ -117,26 +120,27 @@ function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
           </div>
         </div>
 
+        <TypeFilter value={typeFilter} onChange={setTypeFilter} />
         <div className="sidebar-list-header">
           <span className="sidebar-list-count">
-            Kinh điển <span className="sidebar-list-num">({visibleSuttas.length})</span>
+            Thư viện <span className="sidebar-list-num">({visibleSuttas.length})</span>
           </span>
           <select
             className="sidebar-sort-select"
             value={sortOrder}
             onChange={e => updateSetting('librarySortOrder', e.target.value)}
-            aria-label="Sắp xếp danh sách kinh"
-            title="Sắp xếp danh sách kinh"
+            aria-label="Sắp xếp danh sách"
+            title="Sắp xếp danh sách"
           >
             <option value="newest">Mới nhất</option>
             <option value="title">Tên A–Z</option>
           </select>
         </div>
 
-        <nav className="sidebar-list" aria-label="Danh sách kinh điển">
+        <nav className="sidebar-list" aria-label="Danh sách bài đọc">
           {visibleSuttas.length === 0 && (
             <div className="sidebar-empty">
-              Không tìm thấy bài kinh phù hợp
+              Không tìm thấy bài phù hợp
             </div>
           )}
           {visibleSuttas.map(sutta => (
@@ -151,15 +155,15 @@ function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
                 aria-current={activeSuttaId === sutta.id && view === 'reader' ? 'page' : undefined}
                 onClick={() => { setActiveSuttaId(sutta.id); setView('reader'); onCloseMobile(); }}
               >
-                <span className="sidebar-item-title">{sutta.title}</span>
+                <span className="sidebar-item-title">{typeFilter === 'all' && contentType(sutta) === 'docs' && <span className="docs-tag">Tài liệu</span>}{sutta.title}</span>
                 {sutta.subtitle && <span className="sidebar-item-meta">{sutta.subtitle}</span>}
               </button>
               <div className="sidebar-item-actions">
                 <button
                   className="icon-btn"
-                  title="Xóa bài kinh"
-                  aria-label="Xóa bài kinh"
-                  onClick={() => { if (window.confirm('Xóa kinh này?')) deleteSutta(sutta.id); }}
+                  title="Xóa bài"
+                  aria-label="Xóa bài"
+                  onClick={() => { if (window.confirm('Xóa bài này?')) deleteSutta(sutta.id); }}
                 >
                   <IconClose size={13} />
                 </button>
@@ -184,8 +188,8 @@ function Sidebar({ onLibrary, onUpload, compact, mobileOpen, onCloseMobile }) {
         <button
           className="sidebar-reopen-btn desktop-collapse-btn"
           onClick={() => setCollapsed(false)}
-          title="Mở danh sách kinh"
-          aria-label="Mở danh sách kinh"
+          title="Mở danh sách"
+          aria-label="Mở danh sách"
         >
           <IconChevronRight size={15} />
         </button>

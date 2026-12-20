@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { useGoogleAccount } from './context/useGoogleAccount';
 import PassageLibrary from './components/PassageLibrary';
+import { contentType, typeLabels } from './data/contentType';
 import Sidebar from './components/Sidebar';
 import SuttaReader from './components/SuttaReader';
 import Settings from './components/Settings';
@@ -53,6 +54,10 @@ function AppShell() {
     setShowSummary(false);
     setView('reader');
     setPassageTarget({ suttaId, passage });
+  }
+  const [typeFilter, setTypeFilter] = useState('all');
+  function followType(type) {
+    if (typeFilter !== 'all') setTypeFilter(type);
   }
   const [showUpload, setShowUpload] = useState(false);
   const [publishing, setPublishing] = useState(null);
@@ -480,8 +485,8 @@ function AppShell() {
         </div>
       )}
 
-      {libraryMode && <PassageLibrary mode={libraryMode} close={() => setLibraryMode(null)} open={openPassage} />}
-      <Sidebar onLibrary={openLibrary} onUpload={openUpload} compact={isCompact}
+      {libraryMode && <PassageLibrary typeFilter={typeFilter} setTypeFilter={setTypeFilter} mode={libraryMode} close={() => setLibraryMode(null)} open={openPassage} />}
+      <Sidebar typeFilter={typeFilter} setTypeFilter={setTypeFilter} onLibrary={openLibrary} onUpload={openUpload} compact={isCompact}
         mobileOpen={mobilePanel === 'library'} onCloseMobile={closeMobilePanel} />
 
       <div className="main">
@@ -493,7 +498,7 @@ function AppShell() {
             </button>
           ) : (
             <button className="icon-btn mobile-menu-btn" onClick={() => setMobilePanel('library')}
-              aria-label="Mở thư viện kinh" aria-haspopup="dialog" aria-controls="sutta-library">
+              aria-label="Mở thư viện" aria-haspopup="dialog" aria-controls="sutta-library">
               <IconBookOpen size={21} />
             </button>
           ))}
@@ -556,7 +561,7 @@ function AppShell() {
           <div className="mobile-reader-nav">
             <div className="segmented-control" role="group" aria-label="Nội dung bài đọc">
               <button className={`segmented-option${!showSummary ? ' active' : ''}`} aria-pressed={!showSummary}
-                onClick={() => setShowSummary(false)}>Bản kinh</button>
+                onClick={() => setShowSummary(false)}>{contentType(activeSutta) === 'docs' ? 'Tài liệu' : 'Bản kinh'}</button>
               <button className={`segmented-option${showSummary ? ' active' : ''}`} aria-pressed={showSummary}
                 onClick={() => setShowSummary(true)}>Giải thích</button>
             </div>
@@ -575,7 +580,7 @@ function AppShell() {
         )}
 
         {hasReader && (
-          <ResponsivePanel id="reader-tools" className="toolbar" label={isCompact ? 'Tùy chọn đọc' : 'Công cụ đọc kinh'}
+          <ResponsivePanel id="reader-tools" className="toolbar" label={isCompact ? 'Tùy chọn đọc' : 'Công cụ đọc'}
             compact={isCompact} open={mobilePanel === 'tools'} onClose={closeMobilePanel}>
             {isCompact && (
               <header className="mobile-tools-header">
@@ -585,6 +590,16 @@ function AppShell() {
             )}
             {/* View modes */}
             <div className="toolbar-cluster">
+              <select className="tbar-select" aria-label="Loại nội dung" disabled={readerLocked}
+                title={readerLocked ? 'Mở khóa để đổi loại nội dung' : 'Đổi loại nội dung'}
+                value={contentType(activeSutta)}
+                onChange={e => {
+                  const type = e.target.value;
+                  updateSutta(activeSutta.id, { type });
+                  followType(type);
+                }}>
+                {Object.entries(typeLabels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+              </select>
               <button
                 id="toolbar-lock"
                 className={`tbar-btn ${readerLocked ? 'active' : ''}`}
@@ -614,7 +629,7 @@ function AppShell() {
                   <button
                     className={`tbar-btn ${showSummary ? 'active' : ''}`}
                     onClick={() => setShowSummary(!showSummary)}
-                    title={showSummary ? 'Quay lại bản kinh gốc' : 'Xem bản giải thích hoặc tóm tắt'}
+                    title={showSummary ? 'Quay lại bản gốc' : 'Xem bản giải thích hoặc tóm tắt'}
                   >
                     <IconBookOpen size={14} />
                     <span>Giải thích</span>
@@ -862,11 +877,11 @@ function AppShell() {
             <div className="empty-state-icon"><IconDharma size={44} /></div>
             <h1 className="empty-state-title">Sutta Annotator</h1>
             <p className="empty-state-desc">
-              Mở thư viện để chọn bài kinh, hoặc thêm bài mới để bắt đầu đọc và chú giải.
+              Mở thư viện để chọn bài đọc, hoặc thêm bài mới để bắt đầu đọc và chú giải.
             </p>
             <button className="btn btn-primary" onClick={openUpload}>
               <IconPlus size={15} />
-              <span>Thêm bài kinh đầu tiên</span>
+              <span>Thêm bài đầu tiên</span>
             </button>
           </div>
         )}
@@ -914,7 +929,7 @@ function AppShell() {
         </>
       )}
 
-      {showUpload && <UploadModal onClose={() => setShowUpload(false)} />}
+      {showUpload && <UploadModal initialType={typeFilter} onAdded={followType} onClose={() => setShowUpload(false)} />}
       {toastMessage && <div className="toast-notification">{toastMessage}</div>}
       {authNotice && !toastMessage && view !== 'settings' && <div role="status" className="toast-notification">{authNotice}</div>}
     </div>

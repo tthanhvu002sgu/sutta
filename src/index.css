@@ -291,6 +291,29 @@ html, body, #root {
   color: var(--text);
 }
 
+.passage-dialog .type-filter {
+  display: flex;
+  margin-bottom: 12px;
+}
+
+.sidebar .type-filter {
+  margin: 6px 12px 0;
+}
+
+.type-filter .segmented-option {
+  flex: 1;
+}
+
+.docs-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg3);
+  color: var(--text-muted);
+  font: 500 11px var(--ui-font);
+}
+
 .sidebar-list-header {
   display: flex;
   align-items: center;

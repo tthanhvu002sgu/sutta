@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
+import TypeFilter from './TypeFilter';
+import { contentType } from '../data/contentType';
 import { readerHtml } from '../utils/readerHtml';
 import { anchor, createTextIndex, selectedPassage } from '../utils/passages';
 
@@ -59,8 +61,10 @@ export function SavePassage({ editorRef, sutta }) {
   </>;
 }
 
-export default function PassageLibrary({ mode, close, open }) {
-  const { suttas, settings, updateSutta } = useApp();
+export default function PassageLibrary({ mode, close, open, typeFilter, setTypeFilter }) {
+  const { suttas: library, settings, updateSutta } = useApp();
+  const suttas = useMemo(() => typeFilter === 'all' ? library :
+    library.filter(item => contentType(item) === typeFilter), [library, typeFilter]);
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('');
   const [limit, setLimit] = useState(40);
@@ -85,19 +89,24 @@ export default function PassageLibrary({ mode, close, open }) {
     }
     return hits;
   }, [entries, searching, query, topic, index, limit]);
-  return <Dialog title={searching ? 'Tìm câu trong toàn thư viện' : 'Sổ tay trích đoạn'} close={close}>
-    {searching ? <input autoFocus className="form-input" aria-label="Câu cần tìm" placeholder="Nhập từ hoặc cụm từ trong bài kinh…" value={query}
+  return <Dialog title={searching ? 'Tìm câu trong thư viện' : 'Sổ tay trích đoạn'} close={close}>
+    <TypeFilter value={typeFilter} onChange={type => {
+      setTypeFilter(type);
+      setTopic('');
+      setLimit(40);
+    }} />
+    {searching ? <input autoFocus className="form-input" aria-label="Câu cần tìm" placeholder="Nhập từ hoặc cụm từ trong bài đọc…" value={query}
       onChange={e => { setQuery(e.target.value); setLimit(40); }} /> :
       <label>Chủ đề<select aria-label="Chủ đề" className="select-input" value={topic} onChange={e => { setTopic(e.target.value); setLimit(40); }}>
         <option value="">Tất cả chủ đề</option>{[...new Set(entries.map(({ p }) => p.topic).filter(Boolean))].sort().map(t => <option key={t}>{t}</option>)}
       </select></label>}
-    {!results.length && <p role="status">{searching ? (query.trim() ? 'Không tìm thấy câu phù hợp.' : 'Nhập cụm từ để tìm trong nội dung các bài kinh.') :
-      (entries.length ? 'Không có trích đoạn thuộc chủ đề này.' : 'Bôi đen một đoạn trong bài kinh rồi chọn “Lưu vào sổ tay”.')}</p>}
+    {!results.length && <p role="status">{searching ? (query.trim() ? 'Không tìm thấy câu phù hợp.' : 'Nhập cụm từ để tìm trong nội dung các bài đọc.') :
+      (entries.length ? 'Không có trích đoạn thuộc chủ đề này.' : 'Bôi đen một đoạn trong bài đọc rồi chọn “Lưu vào sổ tay”.')}</p>}
     {results.slice(0, limit).map(({ sutta, p }) => <article key={JSON.stringify([sutta.id, p.id ?? p.start])}>
       <strong>{sutta.title}</strong>
       <p>{searching ? <>{p.before}<mark>{p.quote}</mark>{p.after}</> : p.quote}</p>
       {p.topic && <small>{p.topic}</small>}
-      <footer><button className="btn btn-sm btn-ghost" onClick={() => open(sutta.id, p)}>Mở đoạn kinh</button>
+      <footer><button className="btn btn-sm btn-ghost" onClick={() => open(sutta.id, p)}>Mở đoạn trích</button>
       {!searching && <button className="btn btn-sm btn-ghost" onClick={() => updateSutta(sutta.id, { excerpts: sutta.excerpts.filter(item => item.id !== p.id) })}>Bỏ lưu</button>}</footer>
     </article>)}
     {results.length > limit && <button className="btn btn-ghost" onClick={() => setLimit(limit + 40)}>Xem thêm</button>}
