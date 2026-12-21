@@ -674,7 +674,7 @@ function calculateReadingTime(sutta) {
   const html = sutta.htmlContent || migrateSuttaToHtml(sutta);
   if (!html) return { minutes: 0, words: 0 };
   const words = countWordsFastFromHtml(html);
-  const minutes = Math.max(1, Math.round(words / 200));
+  const minutes = Math.max(1, Math.round(words / 400));
   return { minutes, words };
 }
 
