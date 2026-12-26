@@ -524,6 +524,12 @@ export function AppProvider({ children, auth }) {
     setActiveSuttaId(sutta.id);
   }, [setSuttas]);
 
+  const addSuttas = useCallback((newSuttas) => {
+    if (!Array.isArray(newSuttas) || newSuttas.length === 0) return;
+    setSuttas(prev => [...newSuttas, ...prev]);
+    setActiveSuttaId(newSuttas[0].id);
+  }, [setSuttas]);
+
   const deleteSutta = useCallback((id) => {
     setLibraryState(current => ({
       documents: removeDocumentKeepingImages(current.documents, id),
@@ -722,7 +728,7 @@ export function AppProvider({ children, auth }) {
     settings, updateSetting,
     account, authEnabled: auth.session?.enabled, authNotice: auth.notice, signIn: auth.signIn, signOut,
     cloudStatus, cloudDetail, syncLibrary, resolveLibrary, importFromDevice, browserPrefix,
-    addSutta, deleteSutta, updateSutta, savePosition,
+    addSutta, addSuttas, deleteSutta, updateSutta, savePosition,
     addAnnotation, removeAnnotation,
     restoreData,
     syncToGist, syncFromGist,
